@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.15)
 
 project(st-project)
 
@@ -9,13 +9,20 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(SOURCES
-  src/main.cpp
   src/log/logger.cpp
-  src/log/parser.cpp
+  src/bencode/parser.cpp
 )
 
-add_executable(${PROJECT_NAME} ${SOURCES})
+set(HEADERS
+  src/log/logger.hpp
+  src/bencode/parser.hpp
+)
 
+add_executable(${PROJECT_NAME} 
+  src/main.cpp
+  ${SOURCES}
+  ${HEADERS}
+)
 target_compile_options(${PROJECT_NAME} PRIVATE
   -Wall -Wextra -Wpedantic
 )
@@ -32,3 +39,10 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 target_compile_definitions(${PROJECT_NAME} PRIVATE
   SPDLOG_COMPILED_LIB
 )
+
+option(BUILD_TESTS "Build unit tests" ON)
+
+if(BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
