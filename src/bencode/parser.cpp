@@ -2,6 +2,7 @@
 #include "value.hpp"
 #include <cctype>
 #include <cstddef>
+#include <stdexcept>
 #include <string>
 
 BencodeParser::BencodeParser(const std::string& data):
@@ -36,5 +37,26 @@ BencodeValue BencodeParser::parse()
     pos += length;
     return BencodeValue{str};
   }
-  return BencodeValue{};
+  if (c == 'l') {
+    pos++;
+    list list;
+    while (data[pos] != 'e') {
+      list.push_back(parse());
+    }
+    pos++;
+    return BencodeValue{list};
+  }
+  if (c == 'd')
+  {
+    pos++;
+    dict dict;
+    while (data[pos] != 'e') {
+      std::string key = std::get< std::string >(parse().value);
+      BencodeValue value = parse();
+      dict[key] = value;
+    }
+    pos++;
+    return BencodeValue{dict};
+  }
+  throw std::invalid_argument("Unknown symbol\n");
 }
