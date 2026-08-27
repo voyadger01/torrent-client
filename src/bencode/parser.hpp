@@ -3,17 +3,17 @@
 
 #include "value.hpp"
 #include <cstddef>
-#include <string_view>
+#include <string>
 class BencodeParser
 {
 private:
   size_t pos;
-  std::string_view data;
+  std::string data;
   using list = std::vector< BencodeValue >;
   using dict = std::map< std::string, BencodeValue >;
-  
+  std::string read_until(char delimiter);
 public:
-  explicit BencodeParser(std::string_view);
+  explicit BencodeParser(const std::string&);
   BencodeValue parse();  
 };
 
