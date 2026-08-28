@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.15)
 project(st-project)
 
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 find_package(spdlog REQUIRED)
 find_package(Threads REQUIRED)
 
@@ -12,6 +14,8 @@ add_library(st_project_lib
   src/log/logger.hpp
   src/bencode/parser.cpp
   src/bencode/parser.hpp
+  src/torrent/torrent_parser.cpp
+  src/torrent/torrent_parser.hpp
 )
 
 target_include_directories(st_project_lib

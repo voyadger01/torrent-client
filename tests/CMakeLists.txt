@@ -3,6 +3,7 @@ find_package(Boost CONFIG REQUIRED COMPONENTS unit_test_framework)
 add_executable(run_tests
   boost_main.cpp
   unit/bencode.cpp
+  unit/torrent.cpp
 )
 
 target_link_libraries(run_tests
