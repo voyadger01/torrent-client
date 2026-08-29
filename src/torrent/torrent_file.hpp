@@ -1,14 +1,25 @@
 #ifndef TORRENT_FILE_HPP
 #define TORRENT_FILE_HPP
 
-#include <map>
+#include <array>
+#include <cstdint>
 #include <string>
 #include "bencode/value.hpp"
 
 struct TorrentFile
 {
-  std::string announce;
-  std::map< std::string, BencodeValue > info;
+  std::map< std::string, BencodeValue > poles;
+
+  std::vector< std::string > getAnnounceList();
+  std::string getComment();
+  std::string getCreator();
+  int64_t getCreationDate();
+  std::string getEncoding();
+  std::string getName();
+  int64_t getLength();
+  int64_t getPieceLength();
+  std::string getPiecesString();
+  std::vector< std::array< unsigned char, 20 > > getPiecesArray();
 };
 
 #endif
