@@ -21,6 +21,7 @@ class TorrentFile
 private:
   std::map< std::string, BencodeValue > poles;
   std::map< std::string, BencodeValue > getInfoDict() const;
+  void validate() const;
 
 public:
   TorrentFile() = default;

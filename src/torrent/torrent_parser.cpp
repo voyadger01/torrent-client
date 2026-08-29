@@ -20,8 +20,7 @@ TorrentFile TorrentParser::parse()
   TorrentFile res;
   try {
     res = TorrentFile(std::get< std::map< std::string, BencodeValue > >(parser.parse().value));
-  }
-  catch (const std::exception& e) {
+  } catch (const std::exception &e) {
     throw std::runtime_error(e.what());
   }
   return res;

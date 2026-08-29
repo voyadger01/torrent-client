@@ -1,4 +1,5 @@
 #include "torrent_file.hpp"
+#include <cstdint>
 #include <cstring>
 #include <map>
 #include <stdexcept>
@@ -19,15 +20,40 @@ namespace
       throw std::runtime_error("Wrong type for key: " + key + '\n');
     }
   }
+
+  bool is_string(const BencodeValue &v)
+  {
+    return std::holds_alternative< std::string >(v.value);
+  }
+  bool is_integer(const BencodeValue &v)
+  {
+    return std::holds_alternative< int64_t >(v.value); // или int64_t
+  }
+  bool is_dict(const BencodeValue &v)
+  {
+    return std::holds_alternative< std::map< std::string, BencodeValue > >(v.value);
+  }
+  bool is_list(const BencodeValue &v)
+  {
+    return std::holds_alternative< std::vector< BencodeValue > >(v.value);
+  }
+}
+
+void TorrentFile::validate() const
+{
+  if (!is_string(poles.at("announce"))) {
+    throw std::runtime_error("Announce must be string\n");
+  }
+  if (!is_dict(poles.at("info"))) {
+    throw std::runtime_error("Info must be dictionary\n");
+  }
+  // доделать валидацию
 }
 
 TorrentFile::TorrentFile(const std::map< std::string, BencodeValue > &data):
   poles(data)
 {
-  auto it = poles.find("info");
-  if (it == poles.end()) {
-    throw std::runtime_error("Missing 'info' dictionary in torrent file");
-  }
+  validate();
 }
 
 std::map< std::string, BencodeValue > TorrentFile::getInfoDict() const
