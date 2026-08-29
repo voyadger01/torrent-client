@@ -37,21 +37,21 @@ BencodeValue BencodeParser::parse()
     if (pos + 1 < data.size() && data[pos] == '0' && std::isdigit(data[pos + 1])) {
       throw std::invalid_argument("Zero leading\n");
     }
-    return BencodeValue{std::stoi(read_until('e'))};
+    return BencodeValue{std::stoll(read_until('e'))};
   }
   if (std::isdigit(c)) {
-    size_t length = std::stoi(read_until(':'));
-    std::string str = data.substr(pos, length);
-    pos += length;
-    if (str.length() != length) {
+    size_t length = std::stoll(read_until(':'));
+    if (pos + length > data.size()) {
       throw std::invalid_argument("Provided length != length of string\n");
     }
+    std::string str = data.substr(pos, length);
+    pos += length;
     return BencodeValue{str};
   }
   if (c == 'l') {
     pos++;
     list list;
-    while (data[pos] != 'e') {
+    while (pos < data.size() && data[pos] != 'e') {
       list.push_back(parse());
     }
     if (pos >= data.size()) {
@@ -63,7 +63,7 @@ BencodeValue BencodeParser::parse()
   if (c == 'd') {
     pos++;
     dict dict;
-    while (data[pos] != 'e') {
+    while (pos < data.size() && data[pos] != 'e') {
       std::string key = std::get< std::string >(parse().value);
       BencodeValue value = parse();
       dict[key] = value;
@@ -80,5 +80,6 @@ BencodeValue BencodeParser::parse()
 BencodeValue BencodeParser::parse(const std::string &str)
 {
   data = str;
+  pos = 0;
   return parse();
 }

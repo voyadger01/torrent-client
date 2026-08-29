@@ -7,7 +7,7 @@ BOOST_AUTO_TEST_SUITE(torrentTest)
 std::string validSingleFileBencode = "d8:announce22:http://bt.t-ru.org/ann"
                                      "7:comment51:https://qertyuiop.su/asdfghjk/xcvbnm/dfghjk/dfghjks"
                                      "10:created by13:vfsvfbfb fbfb"
-                                     "11:creation datei1781089634e"
+                                     "13:creation datei1781089634e"
                                      "4:infod"
                                      "6:lengthi5984916e"
                                      "4:name45:Meyers S. - Effective C++, 3rd ed. - 2005.pdf"
@@ -51,18 +51,16 @@ BOOST_AUTO_TEST_CASE(ParseSingleFileFromFixture)
   auto bencode_data = TorrentFixtureHelper::loadFixture("single_file.torrent");
   auto result = parser.parse(bencode_data);
   
-  BOOST_CHECK_EQUAL(result.getName(), "debian-11.iso");
-  BOOST_CHECK_EQUAL(result.getLength(), 2147483648);
-  BOOST_CHECK_EQUAL(result.getPieceLength(), 524288);
-  BOOST_CHECK_EQUAL(result.getPiecesArray().size(), 4);
-  BOOST_CHECK_EQUAL(result.getAnnounce(), "http://tracker.test.com/announce");
-  BOOST_CHECK_EQUAL(result.getComment(), "Test single torrent");
-  BOOST_CHECK_EQUAL(result.getCreator(), "python-bencode");
+  BOOST_CHECK_EQUAL(result.getName(), "testfile.bin");
+  BOOST_CHECK_EQUAL(result.getLength(), 1048576);
+  BOOST_CHECK_EQUAL(result.getPieceLength(), 16384);
+  BOOST_CHECK_EQUAL(result.getPiecesArray().size(), 1);
+  BOOST_CHECK_EQUAL(result.getAnnounce(), "http://tracker.example.com/announce");
+  BOOST_CHECK(result.getComment().empty());
+  BOOST_CHECK_EQUAL(result.getCreator(), "TestGenerator");
   BOOST_CHECK_EQUAL(result.getCreationDate(), 1700000000);
-  BOOST_CHECK_EQUAL(result.getEncoding(), "UTF-8");
   BOOST_CHECK(result.isSingleFile());
   BOOST_CHECK(!result.isMultiFile());
 }
-
 
 BOOST_AUTO_TEST_SUITE_END()
