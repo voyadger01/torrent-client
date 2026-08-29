@@ -21,6 +21,15 @@ namespace
   }
 }
 
+TorrentFile::TorrentFile(const std::map< std::string, BencodeValue > &data):
+  poles(data)
+{
+  auto it = poles.find("info");
+  if (it == poles.end()) {
+    throw std::runtime_error("Missing 'info' dictionary in torrent file");
+  }
+}
+
 std::map< std::string, BencodeValue > TorrentFile::getInfoDict() const
 {
   auto it = poles.find("info");

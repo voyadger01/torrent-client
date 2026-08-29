@@ -17,7 +17,13 @@ target_include_directories(run_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/../src
 )
 
-target_compile_definitions(run_tests PRIVATE SPDLOG_COMPILED_LIB)
 target_compile_options(run_tests PRIVATE -Wall -Wextra -Wpedantic)
+
+add_custom_command(TARGET run_tests POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+    ${CMAKE_CURRENT_SOURCE_DIR}/fixtures
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+  COMMENT "Copying test fixtures to build directory"
+)
 
 add_test(NAME BoostTests COMMAND run_tests)

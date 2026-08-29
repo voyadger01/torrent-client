@@ -21,6 +21,7 @@ class TorrentFile
 private:
   std::map< std::string, BencodeValue > poles;
   std::map< std::string, BencodeValue > getInfoDict() const;
+
 public:
   TorrentFile() = default;
   explicit TorrentFile(const std::map< std::string, BencodeValue > &data);

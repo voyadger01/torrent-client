@@ -16,6 +16,8 @@ add_library(st_project_lib
   src/bencode/parser.hpp
   src/torrent/torrent_parser.cpp
   src/torrent/torrent_parser.hpp
+  src/torrent/torrent_file.hpp
+  src/torrent/torrent_file.cpp
 )
 
 target_include_directories(st_project_lib
