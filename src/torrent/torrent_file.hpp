@@ -10,6 +10,7 @@ struct TorrentFile
 {
   std::map< std::string, BencodeValue > poles;
 
+  std::string getAnnounce();
   std::vector< std::string > getAnnounceList();
   std::string getComment();
   std::string getCreator();
