@@ -34,7 +34,6 @@ std::string TorrentFile::getAnnounce()
   return getValueFromDict< std::string >(poles, "announce");
 }
 
-
 std::vector< std::string > TorrentFile::getAnnounceList()
 {
   std::vector< std::string > result;

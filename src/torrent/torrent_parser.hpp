@@ -8,6 +8,8 @@ private:
   BencodeParser parser;
 
 public:
+  TorrentParser();
   TorrentParser(const std::string &data);
   TorrentFile parse();
+  TorrentFile parse(const std::string &str);
 };

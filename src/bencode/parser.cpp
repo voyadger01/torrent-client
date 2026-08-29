@@ -1,11 +1,16 @@
 #include "parser.hpp"
-#include "value.hpp"
 #include <cctype>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include "value.hpp"
 
-BencodeParser::BencodeParser(const std::string& data):
+BencodeParser::BencodeParser():
+  pos(0),
+  data("")
+{}
+
+BencodeParser::BencodeParser(const std::string &data):
   pos(0),
   data(data)
 {}
@@ -55,8 +60,7 @@ BencodeValue BencodeParser::parse()
     pos++;
     return BencodeValue{list};
   }
-  if (c == 'd')
-  {
+  if (c == 'd') {
     pos++;
     dict dict;
     while (data[pos] != 'e') {
@@ -71,4 +75,10 @@ BencodeValue BencodeParser::parse()
     return BencodeValue{dict};
   }
   throw std::invalid_argument("Unknown symbol\n");
+}
+
+BencodeValue BencodeParser::parse(const std::string &str)
+{
+  data = str;
+  return parse();
 }

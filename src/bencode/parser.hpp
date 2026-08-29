@@ -1,9 +1,9 @@
 #ifndef PARSER_HPP
 #define PARSER_HPP
 
-#include "value.hpp"
 #include <cstddef>
 #include <string>
+#include "value.hpp"
 class BencodeParser
 {
 private:
@@ -12,9 +12,12 @@ private:
   using list = std::vector< BencodeValue >;
   using dict = std::map< std::string, BencodeValue >;
   std::string read_until(char delimiter);
+
 public:
-  explicit BencodeParser(const std::string&);
-  BencodeValue parse();  
+  BencodeParser();
+  explicit BencodeParser(const std::string &);
+  BencodeValue parse();
+  BencodeValue parse(const std::string &);
 };
 
 #endif
