@@ -19,22 +19,23 @@ namespace
       throw std::runtime_error("Wrong type for key: " + key + '\n');
     }
   }
-  std::map< std::string, BencodeValue > getInfoDict(const TorrentFile &tf)
-  {
-    auto it = tf.poles.find("info");
-    if (it == tf.poles.end()) {
-      throw std::runtime_error("No 'info' key in torrent file");
-    }
-    return std::get< std::map< std::string, BencodeValue > >(it->second.value);
-  }
 }
 
-std::string TorrentFile::getAnnounce()
+std::map< std::string, BencodeValue > TorrentFile::getInfoDict() const
+{
+  auto it = poles.find("info");
+  if (it == poles.end()) {
+    throw std::runtime_error("No 'info' key in torrent file");
+  }
+  return std::get< std::map< std::string, BencodeValue > >(it->second.value);
+}
+
+std::string TorrentFile::getAnnounce() const
 {
   return getValueFromDict< std::string >(poles, "announce");
 }
 
-std::vector< std::string > TorrentFile::getAnnounceList()
+std::vector< std::string > TorrentFile::getAnnounceList() const
 {
   std::vector< std::string > result;
   auto it = poles.find("announce-list");
@@ -54,7 +55,7 @@ std::vector< std::string > TorrentFile::getAnnounceList()
   return result;
 }
 
-std::string TorrentFile::getComment()
+std::string TorrentFile::getComment() const
 {
   auto it = poles.find("comment");
   if (it == poles.end()) {
@@ -63,7 +64,7 @@ std::string TorrentFile::getComment()
   return std::get< std::string >(it->second.value);
 }
 
-std::string TorrentFile::getCreator()
+std::string TorrentFile::getCreator() const
 {
   auto it = poles.find("created by");
   if (it == poles.end()) {
@@ -72,7 +73,7 @@ std::string TorrentFile::getCreator()
   return std::get< std::string >(it->second.value);
 }
 
-int64_t TorrentFile::getCreationDate()
+int64_t TorrentFile::getCreationDate() const
 {
   auto it = poles.find("creation date");
   if (it == poles.end()) {
@@ -81,7 +82,7 @@ int64_t TorrentFile::getCreationDate()
   return std::get< int64_t >(it->second.value);
 }
 
-std::string TorrentFile::getEncoding()
+std::string TorrentFile::getEncoding() const
 {
   auto it = poles.find("encoding");
   if (it == poles.end()) {
@@ -90,31 +91,31 @@ std::string TorrentFile::getEncoding()
   return std::get< std::string >(it->second.value);
 }
 
-std::string TorrentFile::getName()
+std::string TorrentFile::getName() const
 {
-  auto infoDict = getInfoDict(*this);
+  auto infoDict = getInfoDict();
   return getValueFromDict< std::string >(infoDict, "name");
 }
 
-int64_t TorrentFile::getLength()
+int64_t TorrentFile::getLength() const
 {
-  auto infoDict = getInfoDict(*this);
+  auto infoDict = getInfoDict();
   return getValueFromDict< int64_t >(infoDict, "length");
 }
 
-int64_t TorrentFile::getPieceLength()
+int64_t TorrentFile::getPieceLength() const
 {
-  auto infoDict = getInfoDict(*this);
+  auto infoDict = getInfoDict();
   return getValueFromDict< int64_t >(infoDict, "piece length");
 }
 
-std::string TorrentFile::getPiecesString()
+std::string TorrentFile::getPiecesString() const
 {
-  auto infoDict = getInfoDict(*this);
+  auto infoDict = getInfoDict();
   return getValueFromDict< std::string >(infoDict, "pieces");
 }
 
-std::vector< std::array< unsigned char, 20 > > TorrentFile::getPiecesArray()
+std::vector< std::array< unsigned char, 20 > > TorrentFile::getPiecesArray() const
 {
   std::string piecesData = getPiecesString();
   std::vector< std::array< unsigned char, 20 > > result;
@@ -124,6 +125,101 @@ std::vector< std::array< unsigned char, 20 > > TorrentFile::getPiecesArray()
     std::array< unsigned char, 20 > hash;
     std::memcpy(hash.data(), piecesData.data() + i * 20, 20);
     result.push_back(hash);
+  }
+  return result;
+}
+
+bool TorrentFile::isMultiFile() const
+{
+  try {
+    auto infoDict = getInfoDict();
+    return infoDict.find("files") != infoDict.end();
+  } catch (...) {
+    return false;
+  }
+}
+
+bool TorrentFile::isSingleFile() const
+{
+  try {
+    auto infoDict = getInfoDict();
+    return infoDict.find("length") != infoDict.end();
+  } catch (...) {
+    return false;
+  }
+}
+
+std::vector< TorrentFileInfo > TorrentFile::getFiles() const
+{
+  std::vector< TorrentFileInfo > result;
+  if (!isMultiFile()) {
+    return result;
+  }
+  auto infoDict = getInfoDict();
+  auto filesIt = infoDict.find("files");
+  if (filesIt == infoDict.end()) {
+    return result;
+  }
+  try {
+    auto filesList = std::get< std::vector< BencodeValue > >(filesIt->second.value);
+    result.reserve(filesList.size());
+    for (const auto &fileValue : filesList) {
+      auto fileDict = std::get< std::map< std::string, BencodeValue > >(fileValue.value);
+      TorrentFileInfo fileInfo;
+      fileInfo.length = getValueFromDict< int64_t >(fileDict, "length");
+      auto pathIt = fileDict.find("path");
+      if (pathIt != fileDict.end()) {
+        auto pathList = std::get< std::vector< BencodeValue > >(pathIt->second.value);
+        for (const auto &pathValue : pathList) {
+          fileInfo.path.push_back(std::get< std::string >(pathValue.value));
+        }
+      }
+      result.push_back(fileInfo);
+    }
+  } catch (const std::exception &e) {
+    return result;
+  }
+  return result;
+}
+
+TorrentFileInfo TorrentFile::getFileInfo(size_t index) const
+{
+  auto files = getFiles();
+  if (index >= files.size()) {
+    throw std::out_of_range("File index out of range");
+  }
+  return files[index];
+}
+
+int64_t TorrentFile::getTotalLength() const
+{
+  if (isSingleFile()) {
+    return getLength();
+  }
+  auto files = getFiles();
+  int64_t total = 0;
+  for (const auto &file : files) {
+    total += file.length;
+  }
+  return total;
+}
+
+std::string TorrentFileInfo::getFileName() const
+{
+  if (path.empty()) {
+    return "";
+  }
+  return path.back();
+}
+
+std::string TorrentFileInfo::getPathString() const
+{
+  std::string result;
+  for (size_t i = 0; i < path.size(); ++i) {
+    if (i > 0) {
+      result += '/';
+    }
+    result += path[i];
   }
   return result;
 }

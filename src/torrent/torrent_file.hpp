@@ -2,25 +2,47 @@
 #define TORRENT_FILE_HPP
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 #include "bencode/value.hpp"
 
-struct TorrentFile
+struct TorrentFileInfo
 {
-  std::map< std::string, BencodeValue > poles;
+  int64_t length;
+  std::vector< std::string > path;
+  std::string getFileName() const;
+  std::string getPathString() const;
+};
 
-  std::string getAnnounce();
-  std::vector< std::string > getAnnounceList();
-  std::string getComment();
-  std::string getCreator();
-  int64_t getCreationDate();
-  std::string getEncoding();
-  std::string getName();
-  int64_t getLength();
-  int64_t getPieceLength();
-  std::string getPiecesString();
-  std::vector< std::array< unsigned char, 20 > > getPiecesArray();
+class TorrentFile
+{
+private:
+  std::map< std::string, BencodeValue > poles;
+  std::map< std::string, BencodeValue > getInfoDict() const;
+public:
+  TorrentFile() = default;
+  explicit TorrentFile(const std::map< std::string, BencodeValue > &data);
+
+  std::string getAnnounce() const;
+  std::vector< std::string > getAnnounceList() const;
+  std::string getComment() const;
+  std::string getCreator() const;
+  int64_t getCreationDate() const;
+  std::string getEncoding() const;
+  std::string getName() const;
+  int64_t getLength() const;
+  int64_t getPieceLength() const;
+  std::string getPiecesString() const;
+  std::vector< std::array< unsigned char, 20 > > getPiecesArray() const;
+
+  bool isMultiFile() const;
+  bool isSingleFile() const;
+
+  std::vector< TorrentFileInfo > getFiles() const;
+  TorrentFileInfo getFileInfo(size_t index) const;
+  int64_t getTotalLength() const;
 };
 
 #endif
