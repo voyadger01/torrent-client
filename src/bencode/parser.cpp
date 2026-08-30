@@ -7,12 +7,14 @@
 
 BencodeParser::BencodeParser():
   pos(0),
-  data("")
+  data(""),
+  rawInfoData("")
 {}
 
 BencodeParser::BencodeParser(const std::string &data):
   pos(0),
-  data(data)
+  data(data),
+  rawInfoData("")
 {}
 
 std::string BencodeParser::read_until(char delimiter)
@@ -26,54 +28,91 @@ std::string BencodeParser::read_until(char delimiter)
   return read;
 }
 
+BencodeValue BencodeParser::parse_integer()
+{
+  pos++;
+  if (pos + 1 < data.size() && data[pos] == '0' && std::isdigit(data[pos + 1])) {
+    throw std::invalid_argument("Zero leading\n");
+  }
+  return BencodeValue{std::stoll(read_until('e'))};
+}
+
+BencodeValue BencodeParser::parse_string()
+{
+  size_t length = std::stoll(read_until(':'));
+  if (pos + length > data.size()) {
+    throw std::invalid_argument("Provided length != length of string\n");
+  }
+  std::string str = data.substr(pos, length);
+  pos += length;
+  return BencodeValue{str};
+}
+
+BencodeValue BencodeParser::parse_list()
+{
+  pos++;
+  list list;
+  while (pos < data.size() && data[pos] != 'e') {
+    list.push_back(parse());
+  }
+  if (pos >= data.size()) {
+    throw std::invalid_argument("Unclosed list in bencode\n");
+  }
+  pos++;
+  return BencodeValue{list};
+}
+
+BencodeValue BencodeParser::parse_dictionary(bool is_root)
+{
+  pos++;
+  dict dict;
+  bool is_info_dict = false;
+  size_t info_start = 0;
+
+  while (pos < data.size() && data[pos] != 'e') {
+    BencodeValue keyValue = parse();
+    if (!std::holds_alternative< std::string >(keyValue.value)) {
+      throw std::invalid_argument("Dictionary key is not a string\n");
+    }
+    std::string key = std::get< std::string >(keyValue.value);
+    if (is_root && key == "info") {
+      is_info_dict = true;
+      info_start = pos;
+    }
+    BencodeValue value = parse();
+    dict[key] = value;
+  }
+  if (pos >= data.size()) {
+    throw std::invalid_argument("Unclosed dictionary in bencode\n");
+  }
+  pos++;
+  if (is_root && is_info_dict) {
+    rawInfoData = extract_raw_dictionary(info_start);
+  }
+
+  return BencodeValue{dict};
+}
+
 BencodeValue BencodeParser::parse()
 {
   if (pos >= data.size()) {
     throw std::invalid_argument("Unexpected end of data\n");
   }
   char c = data[pos];
+
   if (c == 'i') {
-    pos++;
-    if (pos + 1 < data.size() && data[pos] == '0' && std::isdigit(data[pos + 1])) {
-      throw std::invalid_argument("Zero leading\n");
-    }
-    return BencodeValue{std::stoll(read_until('e'))};
+    return parse_integer();
   }
   if (std::isdigit(c)) {
-    size_t length = std::stoll(read_until(':'));
-    if (pos + length > data.size()) {
-      throw std::invalid_argument("Provided length != length of string\n");
-    }
-    std::string str = data.substr(pos, length);
-    pos += length;
-    return BencodeValue{str};
+    return parse_string();
   }
   if (c == 'l') {
-    pos++;
-    list list;
-    while (pos < data.size() && data[pos] != 'e') {
-      list.push_back(parse());
-    }
-    if (pos >= data.size()) {
-      throw std::invalid_argument("Unclosed dictionary in bencode\n");
-    }
-    pos++;
-    return BencodeValue{list};
+    return parse_list();
   }
   if (c == 'd') {
-    pos++;
-    dict dict;
-    while (pos < data.size() && data[pos] != 'e') {
-      std::string key = std::get< std::string >(parse().value);
-      BencodeValue value = parse();
-      dict[key] = value;
-    }
-    if (pos >= data.size()) {
-      throw std::invalid_argument("Unclosed dictionary in bencode\n");
-    }
-    pos++;
-    return BencodeValue{dict};
+    return parse_dictionary(false);
   }
+
   throw std::invalid_argument("Unknown symbol\n");
 }
 
@@ -81,10 +120,62 @@ BencodeValue BencodeParser::parse(const std::string &str)
 {
   data = str;
   pos = 0;
-  return parse();
+  rawInfoData = "";
+
+  if (pos >= data.size()) {
+    throw std::invalid_argument("Empty data\n");
+  }
+  if (data[pos] != 'd') {
+    throw std::invalid_argument("Root is not a dictionary\n");
+  }
+
+  return parse_dictionary(true);
 }
 
 std::string BencodeParser::getData() const noexcept
 {
   return data;
+}
+
+std::string BencodeParser::getRawInfo() const noexcept
+{
+  return rawInfoData;
+}
+
+std::string BencodeParser::extract_raw_dictionary(size_t start_pos) const
+{
+  if (start_pos >= data.length() || data[start_pos] != 'd') {
+    throw std::invalid_argument("Not a dictionary at given position\n");
+  }
+  size_t depth = 1;
+  size_t i = start_pos + 1;
+  while (i < data.length() && depth > 0) {
+    char c = data[i];
+    if (c == 'd' || c == 'l') {
+      depth++;
+    } else if (c == 'e') {
+      depth--;
+    } else if (c == 'i') {
+      i++;
+      while (i < data.length() && data[i] != 'e') {
+        i++;
+      }
+    } else if (c >= '0' && c <= '9') {
+      size_t len = 0;
+      while (i < data.length() && data[i] >= '0' && data[i] <= '9') {
+        len = len * 10 + (data[i] - '0');
+        i++;
+      }
+      if (i < data.length() && data[i] == ':') {
+        i++;
+        i += len;
+        continue;
+      }
+    }
+    i++;
+  }
+  if (depth != 0) {
+    throw std::invalid_argument("Unbalanced brackets in dictionary\n");
+  }
+  return data.substr(start_pos, i - start_pos);
 }

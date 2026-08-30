@@ -51,12 +51,12 @@ void TorrentFile::validate() const
   if (!is_dict(poles.at("info"))) {
     throw std::runtime_error("Info must be dictionary\n");
   }
-  // доделать валидацию
+  // доделать валидацию и перенести в парсер
 }
 
-TorrentFile::TorrentFile(const std::map< std::string, BencodeValue > &data, const std::string &rawData):
+TorrentFile::TorrentFile(const std::map< std::string, BencodeValue > &data, const std::string &rawInfoData):
   poles(data),
-  rawData(rawData)
+  rawInfoData(rawInfoData)
 {
   validate();
 }
@@ -264,16 +264,6 @@ std::string TorrentFileInfo::getPathString() const
   return result;
 }
 
-std::string TorrentFile::getRawInfo() const
-{
-  const std::string key = "4:info";
-  auto pos = rawData.find(key);
-  if (pos == std::string::npos) {
-    throw std::runtime_error("No Info section in torrent file\n");
-  }
-  return rawData.substr(pos + key.length());
-}
-
 std::string TorrentFile::getInfoHash() const
 {
   return getInfoHashHex();
@@ -291,7 +281,7 @@ std::string TorrentFile::getInfoHashHex() const
 
 std::vector< unsigned char > TorrentFile::getInfoHashBytes() const
 {
-  const std::string info = getRawInfo();
+  const std::string info = rawInfoData;
   std::vector< unsigned char > hash(SHA_DIGEST_LENGTH);
   SHA1(reinterpret_cast< const unsigned char * >(info.c_str()), info.size(), hash.data());
   return hash;

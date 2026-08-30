@@ -1,24 +1,38 @@
 #ifndef PARSER_HPP
 #define PARSER_HPP
 
-#include <cstddef>
 #include <string>
 #include "value.hpp"
+
 class BencodeParser
 {
 private:
   size_t pos;
   std::string data;
+  std::string rawInfoData;
+
+  std::string read_until(char delimiter);
+
   using list = std::vector< BencodeValue >;
   using dict = std::map< std::string, BencodeValue >;
-  std::string read_until(char delimiter);
+  BencodeValue parse_integer();
+  BencodeValue parse_string();
+  BencodeValue parse_list();
+  BencodeValue parse_dictionary(bool);
+  std::string parse_key();
+  size_t find_info_start();
+
+  std::string extract_raw_dictionary(size_t start_pos) const;
 
 public:
   BencodeParser();
-  explicit BencodeParser(const std::string &);
+  explicit BencodeParser(const std::string &data);
+
   BencodeValue parse();
-  BencodeValue parse(const std::string &);
+  BencodeValue parse(const std::string &str);
+
   std::string getData() const noexcept;
+  std::string getRawInfo() const noexcept;
 };
 
 #endif

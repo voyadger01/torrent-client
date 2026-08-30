@@ -20,15 +20,14 @@ class TorrentFile
 {
 private:
   std::map< std::string, BencodeValue > poles;
-  std::string rawData;
+  std::string rawInfoData;
 
-  std::string getRawInfo() const;
   std::map< std::string, BencodeValue > getInfoDict() const;
   void validate() const;
 
 public:
   TorrentFile() = default;
-  explicit TorrentFile(const std::map< std::string, BencodeValue > &data, const std::string &rawData);
+  explicit TorrentFile(const std::map< std::string, BencodeValue > &data, const std::string &rawInfoData);
 
   std::string getAnnounce() const;
   std::vector< std::string > getAnnounceList() const;
