@@ -19,6 +19,8 @@ add_library(torrent_client_lib
   src/torrent/torrent_parser.hpp
   src/torrent/torrent_file.hpp
   src/torrent/torrent_file.cpp
+  src/cli/engine.cpp
+  src/cli/engine.hpp
 )
 
 target_include_directories(torrent_client_lib

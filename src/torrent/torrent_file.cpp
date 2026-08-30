@@ -1,4 +1,5 @@
 #include "torrent_file.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <iomanip>
@@ -40,6 +41,28 @@ namespace
   bool is_list(const BencodeValue &v)
   {
     return std::holds_alternative< std::vector< BencodeValue > >(v.value);
+  }
+  std::string from_bytes_to_other(int64_t size)
+  {
+    if (size >= 1024 * 1024 * 1024) {
+      return std::to_string(size / (1024 * 1024 * 1024)) + "GB";
+    }
+    if (size >= 1024 * 1024) {
+      return std::to_string(size / (1024 * 1024)) + "MB";
+    }
+    if (size >= 1024) {
+      return std::to_string(size / 1024) + "KB";
+    } else {
+      return std::to_string(size) + "B";
+    }
+  }
+  std::string formatTimestamp(int64_t timestamp)
+  {
+    time_t time = static_cast< time_t >(timestamp);
+    struct tm *tm_info = localtime(&time);
+    char buffer[80];
+    strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", tm_info);
+    return std::string(buffer);
   }
 }
 
@@ -285,4 +308,35 @@ std::vector< unsigned char > TorrentFile::getInfoHashBytes() const
   std::vector< unsigned char > hash(SHA_DIGEST_LENGTH);
   SHA1(reinterpret_cast< const unsigned char * >(info.c_str()), info.size(), hash.data());
   return hash;
+}
+
+std::string TorrentFile::getPieceLengthStr() const
+{
+  return from_bytes_to_other(getPieceLength());
+}
+std::string TorrentFile::getSizeStr() const
+{
+  return from_bytes_to_other(getSize());
+}
+int64_t TorrentFile::getSize() const
+{
+  if (isSingleFile()) {
+    return getLength();
+  }
+  std::vector< TorrentFileInfo > files = getFiles();
+  int64_t size = 0;
+  std::for_each(files.begin(), files.end(), [&size](const auto &file) {
+    size += file.length;
+  });
+  return size;
+}
+
+std::string TorrentFile::getCreationDateStr() const
+{
+  return formatTimestamp(getCreationDate());
+}
+
+std::string TorrentFileInfo::getFileSize() const
+{
+  return from_bytes_to_other(length);
 }

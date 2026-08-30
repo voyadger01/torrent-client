@@ -14,6 +14,7 @@ struct TorrentFileInfo
   std::vector< std::string > path;
   std::string getFileName() const;
   std::string getPathString() const;
+  std::string getFileSize() const;
 };
 
 class TorrentFile
@@ -34,10 +35,12 @@ public:
   std::string getComment() const;
   std::string getCreator() const;
   int64_t getCreationDate() const;
+  std::string getCreationDateStr() const;
   std::string getEncoding() const;
   std::string getName() const;
   int64_t getLength() const;
   int64_t getPieceLength() const;
+  std::string getPieceLengthStr() const;
   std::string getPiecesString() const;
   std::vector< std::array< unsigned char, 20 > > getPiecesArray() const;
   std::string getInfoHash() const;
@@ -47,6 +50,8 @@ public:
   bool isMultiFile() const;
   bool isSingleFile() const;
 
+  std::string getSizeStr() const;
+  int64_t getSize() const;
   std::vector< TorrentFileInfo > getFiles() const;
   TorrentFileInfo getFileInfo(size_t index) const;
   int64_t getTotalLength() const;

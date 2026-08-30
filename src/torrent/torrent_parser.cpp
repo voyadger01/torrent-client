@@ -2,11 +2,12 @@
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include "bencode/parser.hpp"
 #include "bencode/value.hpp"
-#include "torrent/torrent_file.hpp"
 #include "torrent/exception.hpp"
+#include "torrent/torrent_file.hpp"
 
 TorrentParser::TorrentParser():
   parser()
@@ -36,12 +37,13 @@ TorrentFile TorrentParser::parse(const std::string &str)
 TorrentFile TorrentParser::parseFromFile(const std::string &filename)
 {
   std::ifstream file(filename);
-  std::string content;
-  if (file.is_open()) {
-    std::stringstream buffer;
-    buffer << file.rdbuf();
-    content = buffer.str();
-    file.close();
+  if (!file.is_open()) {
+    throw std::runtime_error("Can`t open file\n");
   }
+  std::string content;
+  std::stringstream buffer;
+  buffer << file.rdbuf();
+  content = buffer.str();
+  file.close();
   return parse(content);
 }
