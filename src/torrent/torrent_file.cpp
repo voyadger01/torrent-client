@@ -1,9 +1,13 @@
 #include "torrent_file.hpp"
 #include <cstdint>
 #include <cstring>
+#include <iomanip>
+#include <ios>
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <vector>
+#include <openssl/sha.h>
 
 namespace
 {
@@ -27,7 +31,7 @@ namespace
   }
   bool is_integer(const BencodeValue &v)
   {
-    return std::holds_alternative< int64_t >(v.value); // или int64_t
+    return std::holds_alternative< int64_t >(v.value);
   }
   bool is_dict(const BencodeValue &v)
   {
@@ -50,8 +54,9 @@ void TorrentFile::validate() const
   // доделать валидацию
 }
 
-TorrentFile::TorrentFile(const std::map< std::string, BencodeValue > &data):
-  poles(data)
+TorrentFile::TorrentFile(const std::map< std::string, BencodeValue > &data, const std::string &rawData):
+  poles(data),
+  rawData(rawData)
 {
   validate();
 }
@@ -257,4 +262,37 @@ std::string TorrentFileInfo::getPathString() const
     result += path[i];
   }
   return result;
+}
+
+std::string TorrentFile::getRawInfo() const
+{
+  const std::string key = "4:info";
+  auto pos = rawData.find(key);
+  if (pos == std::string::npos) {
+    throw std::runtime_error("No Info section in torrent file\n");
+  }
+  return rawData.substr(pos + key.length());
+}
+
+std::string TorrentFile::getInfoHash() const
+{
+  return getInfoHashHex();
+}
+
+std::string TorrentFile::getInfoHashHex() const
+{
+  auto bytes = getInfoHashBytes();
+  std::stringstream ss;
+  for (unsigned char c : bytes) {
+    ss << std::hex << std::setw(2) << std::setfill('0') << static_cast< int >(c);
+  }
+  return ss.str();
+}
+
+std::vector< unsigned char > TorrentFile::getInfoHashBytes() const
+{
+  const std::string info = getRawInfo();
+  std::vector< unsigned char > hash(SHA_DIGEST_LENGTH);
+  SHA1(reinterpret_cast< const unsigned char * >(info.c_str()), info.size(), hash.data());
+  return hash;
 }

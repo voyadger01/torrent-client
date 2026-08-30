@@ -18,6 +18,7 @@ public:
   explicit BencodeParser(const std::string &);
   BencodeValue parse();
   BencodeValue parse(const std::string &);
+  std::string getData() const noexcept;
 };
 
 #endif

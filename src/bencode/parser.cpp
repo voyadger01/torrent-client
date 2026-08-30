@@ -83,3 +83,8 @@ BencodeValue BencodeParser::parse(const std::string &str)
   pos = 0;
   return parse();
 }
+
+std::string BencodeParser::getData() const noexcept
+{
+  return data;
+}

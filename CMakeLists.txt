@@ -5,6 +5,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(spdlog REQUIRED)
 find_package(Threads REQUIRED)
+find_package(OpenSSL REQUIRED)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,6 +30,7 @@ target_link_libraries(st_project_lib
   PUBLIC
     spdlog::spdlog
     Threads::Threads
+    OpenSSL::Crypto
 )
 
 target_compile_definitions(st_project_lib
