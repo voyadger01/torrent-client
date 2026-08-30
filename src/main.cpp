@@ -1,9 +1,7 @@
-#include "bencode/value.hpp"
-#include "log/logger.hpp"
+#include "cli/engine.hpp"
 
 int main()
 {
-  Logger::getInstance().init(LOG_DESTINATION::CONSOLE, "gigaflex");
-  Logger::info("GOOOOOOOOOOOAAAAALLLLLLLLLLLL");
-  BencodeValue a;
+  CLIEngine engine;
+  engine.run();
 }

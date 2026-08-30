@@ -8,7 +8,7 @@ add_executable(run_tests
 
 target_link_libraries(run_tests
   PRIVATE
-    st_project_lib
+    torrent_client_lib
     ${Boost_LIBRARIES}
 )
 
