@@ -6,6 +6,7 @@
 #include "bencode/parser.hpp"
 #include "bencode/value.hpp"
 #include "torrent/torrent_file.hpp"
+#include "torrent/exception.hpp"
 
 TorrentParser::TorrentParser():
   parser()
@@ -21,7 +22,7 @@ TorrentFile TorrentParser::parse()
   try {
     res = TorrentFile(std::get< std::map< std::string, BencodeValue > >(parser.parse().value), parser.getRawInfo());
   } catch (const std::exception &e) {
-    throw std::runtime_error(e.what());
+    throw TorrentParserException(e.what());
   }
   return res;
 }

@@ -1,7 +1,8 @@
+#include <iostream>
 #include "cli/engine.hpp"
 
 int main()
 {
   CLIEngine engine;
-  engine.run();
+  engine.run(std::cin, std::cout);
 }

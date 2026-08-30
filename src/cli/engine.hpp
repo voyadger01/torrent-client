@@ -11,16 +11,17 @@
 class CLIEngine
 {
 private:
-  TorrentParser parser;
-  std::map< std::string, std::function< void(std::istream&, std::ostream&) > > commands;
+  using cmd_t = std::function< void(std::istream&, std::ostream&) >;
+  std::map< std::string, cmd_t > commands_;
   void registerCommands() noexcept;
+  TorrentParser parser;
 
-  void info(std::istream&, std::ostream&);
-  void faq(std::istream&, std::ostream&);
-  
+  void cmdInfo(std::istream&, std::ostream&);
+  void cmdHelp(std::istream&, std::ostream&);
+
 public:
   CLIEngine() noexcept;
-  void run();
+  void run(std::istream&, std::ostream&);
 };
 
 #endif
