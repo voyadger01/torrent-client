@@ -4,7 +4,6 @@
 #include <stdexcept>
 #include <string>
 #include <limits>
-#include "torrent/exception.hpp"
 #include "torrent/torrent_file.hpp"
 
 CLIEngine::CLIEngine() noexcept:
