@@ -5,8 +5,8 @@
 
 namespace peer_utils
 {
-  std::string encode_url(const std::string&);
-  std::string generate_peer_id(); 
+  std::string encode_url(const std::string &);
+  std::string generate_peer_id();
 }
 
 #endif

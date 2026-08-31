@@ -1,3 +1,4 @@
+#include "peer_utils.hpp"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -10,7 +11,6 @@
 #include <sstream>
 #include <string>
 #include <thread>
-#include "peer_utils.hpp"
 
 std::string peer_utils::generate_peer_id()
 {
@@ -31,7 +31,7 @@ std::string peer_utils::generate_peer_id()
   return std::string(peer_id.data(), peer_id.size());
 }
 
-std::string peer_utils::encode_url(const std::string& data)
+std::string peer_utils::encode_url(const std::string &data)
 {
   std::stringstream oss;
   oss.fill('0');
