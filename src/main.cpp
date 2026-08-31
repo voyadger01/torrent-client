@@ -1,6 +1,8 @@
 #include <iostream>
 #include "cli/engine.hpp"
 
+// неймспейсы везде надо сделать
+
 int main()
 {
   CLIEngine engine;

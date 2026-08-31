@@ -8,7 +8,7 @@
 #include <string>
 #include "torrent/torrent_parser.hpp"
 
-class CLIEngine
+class CLIEngine // протестить
 {
 private:
   using cmd_t = std::function< void(std::istream &, std::ostream &) >;

@@ -160,10 +160,10 @@ std::string BencodeParser::extract_raw_dictionary(size_t start_pos) const
       while (i < data.length() && data[i] != 'e') {
         i++;
       }
-    } else if (c >= '0' && c <= '9') {
+    } else if (std::isdigit(c)) {
       size_t len = 0;
       while (i < data.length() && data[i] >= '0' && data[i] <= '9') {
-        len = len * 10 + (data[i] - '0');
+        len = len * 10 + data[i];
         i++;
       }
       if (i < data.length() && data[i] == ':') {

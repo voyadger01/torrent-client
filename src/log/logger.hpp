@@ -1,8 +1,6 @@
 #ifndef LOGGER_HPP
 #define LOGGER_HPP
 
-#define SPDLOG_COMPILED_LIB
-
 #include <memory>
 #include <spdlog/logger.h>
 #include <string>

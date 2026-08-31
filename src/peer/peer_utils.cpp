@@ -1,13 +1,18 @@
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <iomanip>
+#include <ios>
 #include <random>
+#include <sstream>
 #include <string>
 #include <thread>
+#include "peer_utils.hpp"
 
-std::string generate_peer_id()
+std::string peer_utils::generate_peer_id()
 {
   const std::string prefix = "-NT0001-";
   uint64_t seed = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -24,4 +29,19 @@ std::string generate_peer_id()
   }
 
   return std::string(peer_id.data(), peer_id.size());
+}
+
+std::string peer_utils::encode_url(const std::string& data)
+{
+  std::stringstream oss;
+  oss.fill('0');
+  oss << std::hex << std::uppercase;
+  for (unsigned char c : data) {
+    if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+      oss << static_cast< char >(c);
+    } else {
+      oss << '%' << std::setw(2) << static_cast< int >(c);
+    }
+  }
+  return oss.str();
 }

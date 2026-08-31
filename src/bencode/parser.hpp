@@ -8,7 +8,7 @@ class BencodeParser
 {
 private:
   size_t pos;
-  std::string data;
+  std::string data; // мб заменить на string_view
   std::string rawInfoData;
 
   std::string read_until(char delimiter);
