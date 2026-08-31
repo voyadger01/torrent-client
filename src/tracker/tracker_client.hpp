@@ -2,11 +2,8 @@
 #define TRACKER_HPP
 
 #include <string>
-#include <vector>
 #include "bencode/parser.hpp"
-#include "peer.hpp"
 #include "responce.hpp"
-#include "torrent/torrent_file.hpp"
 
 class TrackerClient
 {
@@ -17,6 +14,8 @@ private:
 public:
   TrackerClient(const std::string &announce_url_, const std::string &peer_id);
   TrackerResponce announce(const std::string &info_hash, const std::string &size);
+  void set_url(const std::string& announce_url);
+  void set_peer_id(const std::string& peer_id);
 };
 
 #endif
