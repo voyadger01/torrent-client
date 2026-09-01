@@ -77,6 +77,7 @@ namespace
       const auto &dict = std::get< std::map< std::string, BencodeValue > >(peers_value.value);
       extract_dict_peers(res, dict);
     }
+    return res;
   }
 }
 
@@ -99,7 +100,7 @@ TrackerResponce TrackerClient::announce(const std::string &info_hash, int64_t si
   path += "&left=" + std::to_string(size);
   auto res = client.Get(path);
   if (!res || res->status != 200) {
-    throw std::runtime_error("Tracker request failed: " + (res ? std::to_string(res->status) + '\n' : "no response\n"));
+    throw std::runtime_error("tracker request failed: " + (res ? std::to_string(res->status) + '\n' : "no response\n"));
   }
   return parse_responce(res->body);
 }
