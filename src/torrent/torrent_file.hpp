@@ -46,6 +46,7 @@ public:
   std::string getInfoHash() const;
   std::string getInfoHashHex() const;
   std::vector< unsigned char > getInfoHashBytes() const;
+  std::string getInfoHashBytesStr() const;
 
   bool isMultiFile() const;
   bool isSingleFile() const;

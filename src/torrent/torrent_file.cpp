@@ -340,3 +340,8 @@ std::string TorrentFileInfo::getFileSize() const
 {
   return from_bytes_to_other(length);
 }
+
+std::string TorrentFile::getInfoHashBytesStr() const
+{
+  return std::string(getInfoHashBytes().begin(), getInfoHashBytes().end());
+}
