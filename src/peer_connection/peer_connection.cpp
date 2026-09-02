@@ -96,15 +96,15 @@ void PeerConnection::send_handshake()
   std::vector< uint8_t > handshake = make_handshake();
   boost::asio::async_write(socket_, boost::asio::buffer(handshake),
                            [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
-    if (!ec) {
-      Logger::info("Handshake sent");
-      self->read_handshake_response();
-    } else {
-      Logger::error("Handshake send failed");
-      self->close_socket();
-      return;
-    }
-  });
+                             if (!ec) {
+                               Logger::info("Handshake sent");
+                               self->read_handshake_response();
+                             } else {
+                               Logger::error("Handshake send failed");
+                               self->close_socket();
+                               return;
+                             }
+                           });
 }
 
 std::vector< uint8_t > PeerConnection::make_handshake()
@@ -118,4 +118,34 @@ std::vector< uint8_t > PeerConnection::make_handshake()
   handshake.insert(handshake.end(), info_hash_.begin(), info_hash_.end());
   handshake.insert(handshake.end(), peer_id_.begin(), peer_id_.end());
   return handshake;
+}
+
+bool PeerConnection::validate_handshake(const std::vector< uint8_t > &buf, size_t bytes)
+{
+  bool res = bytes == 68;
+  res = res && buf.at(0) == 19;
+  res = res && (std::string(buf.begin() + 1, buf.begin() + 20) == "BitTorrent protocol");
+  res = res && (std::string(buf.begin() + 28, buf.begin() + 48) == info_hash_);
+  return res;
+}
+
+void PeerConnection::read_handshake_response()
+{
+  buffer_.resize(68);
+  boost::asio::async_read(socket_, boost::asio::buffer(buffer_),
+                          [self = shared_from_this()](const boost::system::error_code &ec, size_t bytes_read) {
+                            if (!ec) {
+                              if (!self->validate_handshake(self->buffer_, bytes_read)) {
+                                Logger::error("Bad handshake peer response");
+                              }
+                              self->start_keepalive_timer();
+                              self->read_loop();
+                            } else {
+                              Logger::error("Handshake read failure");
+                              self->close_socket();
+                              if (self->on_disconnect_) {
+                                self->on_disconnect_();
+                              }
+                            }
+                          });
 }

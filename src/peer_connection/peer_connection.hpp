@@ -30,6 +30,7 @@ private:
 
   std::vector< uint8_t > buffer_;
 
+  std::shared_ptr< boost::asio::steady_timer > keepalive_timer_;
   std::function< void(const std::vector< bool > &) > on_bitfield_;
   std::function< void(int) > on_have_;
   std::function< void() > on_unchoke_;
@@ -42,6 +43,10 @@ private:
   void send_handshake();
   std::vector< uint8_t > make_handshake();
   void read_handshake_response();
+  bool validate_handshake(const std::vector< uint8_t > &buf, size_t bytes);
+  void start_keepalive_timer();
+  void read_loop();
+
 public:
   PeerConnection(boost::asio::io_context &io_context, const Peer &peer, const std::string &info_hash,
                  const std::string &peer_id = peer_utils::generate_peer_id());
