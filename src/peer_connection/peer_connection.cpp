@@ -53,4 +53,40 @@ void PeerConnection::start()
   });
 }
 
+void PeerConnection::set_on_bitfield(std::function< void(const std::vector< bool > &) > callback)
+{
+  on_bitfield_ = std::move(callback);
+}
+
+void PeerConnection::set_on_have(std::function< void(int) > callback)
+{
+  on_have_ = std::move(callback);
+}
+
+void PeerConnection::set_on_unchoke(std::function< void() > callback)
+{
+  on_unchoke_ = std::move(callback);
+}
+
+void PeerConnection::set_on_choke(std::function< void() > callback)
+{
+  on_choke_ = std::move(callback);
+}
+
+void PeerConnection::set_on_piece(std::function< void(int, int, const std::vector< uint8_t > &) > callback)
+{
+  on_piece_ = std::move(callback);
+}
+
+void PeerConnection::set_on_disconnect(std::function< void() > callback)
+{
+  on_disconnect_ = std::move(callback);
+}
+
+void PeerConnection::set_on_error(std::function< void(const std::string &) > callback)
+{
+  on_error_ = std::move(callback);
+}
+
+
 

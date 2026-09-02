@@ -48,6 +48,14 @@ public:
   void start();
   void stop();
 
+  void set_on_bitfield(std::function< void(const std::vector< bool > &) > callback);
+  void set_on_have(std::function< void(int piece_index) > callback);
+  void set_on_unchoke(std::function< void() > callback);
+  void set_on_choke(std::function< void() > callback);
+  void set_on_piece(std::function< void(int piece_index, int offset, const std::vector< uint8_t > &data) > callback);
+  void set_on_disconnect(std::function< void() > callback);
+  void set_on_error(std::function< void(const std::string &) > callback);
+
   ~PeerConnection();
 };
 
