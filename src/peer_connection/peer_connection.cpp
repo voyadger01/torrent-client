@@ -1,7 +1,12 @@
 #include "peer_connection.hpp"
+#include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <vector>
+#include <boost/asio/buffer.hpp>
 #include <boost/asio/ip/address.hpp>
+#include <boost/asio/write.hpp>
 #include <boost/system/detail/error_code.hpp>
 #include "log/logger.hpp"
 
@@ -83,10 +88,34 @@ void PeerConnection::set_on_disconnect(std::function< void() > callback)
   on_disconnect_ = std::move(callback);
 }
 
-void PeerConnection::set_on_error(std::function< void(const std::string &) > callback)
+void PeerConnection::send_handshake()
 {
-  on_error_ = std::move(callback);
+  state_ = State::Handshaking;
+
+  Logger::info("Sending handshake");
+  std::vector< uint8_t > handshake = make_handshake();
+  boost::asio::async_write(socket_, boost::asio::buffer(handshake),
+                           [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
+    if (!ec) {
+      Logger::info("Handshake sent");
+      self->read_handshake_response();
+    } else {
+      Logger::error("Handshake send failed");
+      self->close_socket();
+      return;
+    }
+  });
 }
 
-
-
+std::vector< uint8_t > PeerConnection::make_handshake()
+{
+  std::vector< uint8_t > handshake;
+  handshake.reserve(68);
+  handshake.push_back(19);
+  const char *protocol = "BitTorrent protocol";
+  handshake.insert(handshake.end(), protocol, protocol + 19);
+  handshake.insert(handshake.end(), 8, 0);
+  handshake.insert(handshake.end(), info_hash_.begin(), info_hash_.end());
+  handshake.insert(handshake.end(), peer_id_.begin(), peer_id_.end());
+  return handshake;
+}

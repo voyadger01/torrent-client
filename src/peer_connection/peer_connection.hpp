@@ -36,12 +36,12 @@ private:
   std::function< void() > on_choke_;
   std::function< void(int, int, const std::vector< uint8_t > &) > on_piece_;
   std::function< void() > on_disconnect_;
-  std::function< void(const std::string &) > on_error_;
 
   void close_socket();
 
   void send_handshake();
-
+  std::vector< uint8_t > make_handshake();
+  void read_handshake_response();
 public:
   PeerConnection(boost::asio::io_context &io_context, const Peer &peer, const std::string &info_hash,
                  const std::string &peer_id = peer_utils::generate_peer_id());
@@ -54,7 +54,6 @@ public:
   void set_on_choke(std::function< void() > callback);
   void set_on_piece(std::function< void(int piece_index, int offset, const std::vector< uint8_t > &data) > callback);
   void set_on_disconnect(std::function< void() > callback);
-  void set_on_error(std::function< void(const std::string &) > callback);
 
   ~PeerConnection();
 };
