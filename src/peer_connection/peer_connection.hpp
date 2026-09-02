@@ -7,6 +7,8 @@
 #include <vector>
 #include <boost/asio.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include "tracker/peer.hpp"
+#include "tracker/peer_utils.hpp"
 
 class PeerConnection: public std::enable_shared_from_this< PeerConnection >
 {
@@ -36,11 +38,17 @@ private:
   std::function< void() > on_disconnect_;
   std::function< void(const std::string &) > on_error_;
 
+  void close_socket();
+
+  void send_handshake();
+
 public:
+  PeerConnection(boost::asio::io_context &io_context, const Peer &peer, const std::string &info_hash,
+                 const std::string &peer_id = peer_utils::generate_peer_id());
   void start();
   void stop();
 
-
+  ~PeerConnection();
 };
 
 #endif
