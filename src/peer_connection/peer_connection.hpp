@@ -51,6 +51,16 @@ private:
   void read_loop();
   void process_message(uint8_t message_id_, const std::vector< uint8_t > &payload);
 
+  void handle_choke();
+  void handle_unchoke();
+  void handle_interested();
+  void handle_not_interested();
+  void handle_have(const std::vector< uint8_t > &);
+  void handle_bitfield(const std::vector< uint8_t > &);
+  void handle_request(const std::vector< uint8_t > &);
+  void handle_piece(const std::vector< uint8_t > &);
+  void handle_cancel(const std::vector< uint8_t > &);
+
   void read_length();
   void on_length_received();
   void read_message_id();
