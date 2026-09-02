@@ -7,10 +7,13 @@
 #include <string>
 #include <vector>
 #include <boost/asio/buffer.hpp>
+#include <boost/asio/error.hpp>
 #include <boost/asio/ip/address.hpp>
+#include <boost/asio/read.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/asio/write.hpp>
 #include <boost/system/detail/error_code.hpp>
+#include <netinet/in.h>
 #include "log/logger.hpp"
 
 PeerConnection::PeerConnection(boost::asio::io_context &io_context, const Peer &peer, const std::string &info_hash,
@@ -52,7 +55,7 @@ void PeerConnection::start()
       self->state_ = State::Connected;
       self->send_handshake();
     } else {
-      Logger::error("Connection failed");
+      Logger::error("Connection failed: " + ec.message());
       self->close_socket();
       if (self->on_disconnect_) {
         self->on_disconnect_();
@@ -103,7 +106,7 @@ void PeerConnection::send_handshake()
                                Logger::info("Handshake sent");
                                self->read_handshake_response();
                              } else {
-                               Logger::error("Handshake send failed");
+                               Logger::error("Handshake send failed: " + ec.message());
                                self->close_socket();
                                return;
                              }
@@ -144,7 +147,7 @@ void PeerConnection::read_handshake_response()
                               self->start_keepalive_timer();
                               self->read_loop();
                             } else {
-                              Logger::error("Handshake read failure");
+                              Logger::error("Handshake read failure: " + ec.message());
                               self->close_socket();
                               if (self->on_disconnect_) {
                                 self->on_disconnect_();
@@ -177,7 +180,7 @@ void PeerConnection::send_keepalive()
   boost::asio::async_write(socket_, boost::asio::buffer(&zero, sizeof(zero)),
                            [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
                              if (ec) {
-                               Logger::error("Keepalive failed");
+                               Logger::error("Keepalive failed: " + ec.message());
                                self->close_socket();
                                if (self->on_disconnect_) {
                                  self->on_disconnect_();
@@ -188,3 +191,66 @@ void PeerConnection::send_keepalive()
                            });
 }
 
+void PeerConnection::read_loop()
+{
+  if (state_ != State::Ready) {
+    return;
+  }
+  read_length();
+}
+
+void PeerConnection::read_length()
+{
+  boost::asio::async_read(socket_, boost::asio::buffer(&message_length_, sizeof(message_length_)),
+                          [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
+                            if (ec) {
+                              self->handle_read_error(ec);
+                              return;
+                            }
+                            self->on_length_received();
+                          });
+}
+
+void PeerConnection::on_length_received()
+{
+  message_length_ = ntohl(message_length_);
+  if (message_length_ == 0) {
+    read_loop();
+    return;
+  }
+  read_message_id();
+}
+
+void PeerConnection::read_message_id()
+{
+  boost::asio::async_read(socket_, boost::asio::buffer(&message_id_, sizeof(message_id_)),
+                          [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
+                            if (ec) {
+                              self->handle_read_error(ec);
+                              return;
+                            }
+                            self->read_payload();
+                          });
+}
+
+void PeerConnection::read_payload()
+{
+  buffer_.resize(message_length_ - 1);
+  boost::asio::async_read(socket_, boost::asio::buffer(buffer_),
+                          [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
+                            if (ec) {
+                              self->handle_read_error(ec);
+                              return;
+                            }
+                            self->handle_message();
+                          });
+}
+
+void PeerConnection::handle_message()
+{
+  process_message(message_id_, buffer_);
+  read_loop();
+}
+
+void PeerConnection::process_message(uint8_t message_id_, const std::vector< uint8_t > &payload)
+{}

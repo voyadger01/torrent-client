@@ -7,6 +7,7 @@
 #include <vector>
 #include <boost/asio.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/system/detail/error_code.hpp>
 #include "tracker/peer.hpp"
 #include "tracker/peer_utils.hpp"
 
@@ -29,6 +30,8 @@ private:
   bool peer_interested_;
 
   std::vector< uint8_t > buffer_;
+  uint32_t message_length_;
+  uint8_t message_id_;
 
   std::shared_ptr< boost::asio::steady_timer > keepalive_timer_;
   std::function< void(const std::vector< bool > &) > on_bitfield_;
@@ -46,6 +49,14 @@ private:
   bool validate_handshake(const std::vector< uint8_t > &buf, size_t bytes);
   void start_keepalive_timer();
   void read_loop();
+  void process_message(uint8_t message_id_, const std::vector< uint8_t > &payload);
+
+  void read_length();
+  void on_length_received();
+  void read_message_id();
+  void read_payload();
+  void handle_message();
+  void handle_read_error(const boost::system::error_code &ec);
 
   void send_keepalive();
 
