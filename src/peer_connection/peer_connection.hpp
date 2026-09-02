@@ -47,6 +47,8 @@ private:
   void start_keepalive_timer();
   void read_loop();
 
+  void send_keepalive();
+
 public:
   PeerConnection(boost::asio::io_context &io_context, const Peer &peer, const std::string &info_hash,
                  const std::string &peer_id = peer_utils::generate_peer_id());

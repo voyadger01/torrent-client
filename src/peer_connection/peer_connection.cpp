@@ -1,11 +1,14 @@
 #include "peer_connection.hpp"
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
 #include <boost/asio/buffer.hpp>
 #include <boost/asio/ip/address.hpp>
+#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/write.hpp>
 #include <boost/system/detail/error_code.hpp>
 #include "log/logger.hpp"
@@ -149,3 +152,39 @@ void PeerConnection::read_handshake_response()
                             }
                           });
 }
+
+void PeerConnection::start_keepalive_timer()
+{
+  keepalive_timer_ = std::make_shared< boost::asio::steady_timer >(socket_.get_executor().context());
+  if (state_ != State::Ready) {
+    return;
+  }
+  keepalive_timer_->expires_after(std::chrono::minutes(2));
+  keepalive_timer_->async_wait([self = shared_from_this()](const boost::system::error_code &ec) {
+    if (!ec && self->state_ == State::Ready) {
+      self->send_keepalive();
+      self->start_keepalive_timer();
+    }
+  });
+}
+
+void PeerConnection::send_keepalive()
+{
+  if (state_ != State::Ready) {
+    return;
+  }
+  uint32_t zero = 0;
+  boost::asio::async_write(socket_, boost::asio::buffer(&zero, sizeof(zero)),
+                           [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
+                             if (ec) {
+                               Logger::error("Keepalive failed");
+                               self->close_socket();
+                               if (self->on_disconnect_) {
+                                 self->on_disconnect_();
+                               } else {
+                                 Logger::debug("Keepalive sent");
+                               }
+                             }
+                           });
+}
+
