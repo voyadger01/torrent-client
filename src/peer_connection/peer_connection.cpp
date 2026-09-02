@@ -255,34 +255,74 @@ void PeerConnection::handle_message()
 void PeerConnection::process_message(uint8_t message_id, const std::vector< uint8_t > &payload)
 {
   switch (message_id) {
-  case 0: // Choke
+  case 0:
     handle_choke();
     break;
-  case 1: // Unchoke
+  case 1:
     handle_unchoke();
     break;
-  case 2: // Interested
+  case 2:
     handle_interested();
     break;
-  case 3: // Not Interested
+  case 3:
     handle_not_interested();
     break;
-  case 4: // Have
+  case 4:
     handle_have(payload);
     break;
-  case 5: // Bitfield
+  case 5:
     handle_bitfield(payload);
     break;
-  case 6: // Request
+  case 6:
     handle_request(payload);
     break;
-  case 7: // Piece
+  case 7:
     handle_piece(payload);
     break;
-  case 8: // Cancel
+  case 8:
     handle_cancel(payload);
     break;
   default:
     Logger::warn("Unknown message ID: " + std::to_string(message_id));
   }
+}
+
+void PeerConnection::handle_unchoke()
+{
+
+}
+
+void PeerConnection::handle_choke()
+{
+
+}
+
+void PeerConnection::handle_interested()
+{
+
+}
+
+void PeerConnection::handle_not_interested()
+{
+
+}
+
+void PeerConnection::handle_have(const std::vector< uint8_t > &payload)
+{
+
+}
+
+void PeerConnection::handle_request(const std::vector< uint8_t > &payload)
+{
+
+}
+
+void PeerConnection::handle_piece(const std::vector< uint8_t > &payload)
+{
+
+}
+
+void PeerConnection::handle_cancel(const std::vector< uint8_t > &payload)
+{
+
 }
