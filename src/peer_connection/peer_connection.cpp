@@ -97,6 +97,11 @@ void PeerConnection::set_on_disconnect(std::function< void() > callback)
   on_disconnect_ = std::move(callback);
 }
 
+void PeerConnection::set_on_error(std::function< void() > callback)
+{
+  on_error_ = std::move(callback);
+}
+
 void PeerConnection::send_handshake()
 {
   state_ = State::Handshaking;
@@ -376,7 +381,8 @@ void PeerConnection::handle_piece(const std::vector< uint8_t > &payload)
   offset = ntohl(offset);
 
   std::vector< uint8_t > data(payload.begin() + 8, payload.end());
-  Logger::info("Received piece " + std::to_string(piece_index) + " offset: " + std::to_string(offset) + " size: " + std::to_string(data.size()));
+  Logger::info("Received piece " + std::to_string(piece_index) + " offset: " + std::to_string(offset)
+               + " size: " + std::to_string(data.size()));
   if (on_piece_) {
     on_piece_(piece_index, offset, data);
   }
@@ -397,7 +403,8 @@ void PeerConnection::handle_bitfield(const std::vector< uint8_t > &payload)
     }
   }
   int count = std::count(bitfield_.begin(), bitfield_.end(), true);
-  Logger::info("Bitfield received: " + std::to_string(bitfield_.size()) + " pieces, " + std::to_string(count) + " available");
+  Logger::info("Bitfield received: " + std::to_string(bitfield_.size()) + " pieces, " + std::to_string(count)
+               + " available");
   if (on_bitfield_) {
     on_bitfield_(bitfield_);
   }
@@ -413,4 +420,29 @@ void PeerConnection::close_socket()
     }
   }
   state_ = State::Disconnected;
+}
+
+std::string PeerConnection::get_remote_peer_id() const
+{
+  return remote_peer_id_;
+}
+
+std::vector< bool > PeerConnection::get_bitfield() const
+{
+  return bitfield_;
+}
+
+bool PeerConnection::has_piece(int piece_index) const
+{
+  return piece_index >= 0 && piece_index < static_cast< int >(bitfield_.size()) && bitfield_[piece_index];
+}
+
+bool PeerConnection::is_choked() const
+{
+  return choked_;
+}
+
+bool PeerConnection::is_peer_interested() const
+{
+  return peer_interested_;
 }
