@@ -509,8 +509,29 @@ void PeerConnection::send_not_interested()
   interested_ = true;
   send_message(2, std::vector< uint8_t >{});
 }
+
 void PeerConnection::request_block(int piece_index, int offset, int length)
-{}
+{
+  if (state_ != State::Ready) {
+    Logger::error("Wrong state for interested");
+    return;
+  }
+  if (choked_) {
+    Logger::error("Cannot request block while chocked");
+    return;
+  }
+  std::vector< uint8_t > payload(12);
+  uint32_t idx = ntohl(piece_index);
+  std::memcpy(payload.data(), &idx, 4);
+
+  uint32_t off = ntohl(offset);
+  std::memcpy(payload.data() + 4, &off, 4);
+
+  uint32_t len = ntohl(length);
+  std::memcpy(payload.data() + 8, &length, 4);
+  send_message(6, payload);
+  Logger::info("Requested piece " + std::to_string(piece_index) + " offset " + std::to_string(offset) + " length " + std::to_string(length));
+}
 
 void PeerConnection::cancel_request(int piece_index, int offset, int length)
 {}
