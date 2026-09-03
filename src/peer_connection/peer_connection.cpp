@@ -1,4 +1,5 @@
 #include "peer_connection.hpp"
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -15,6 +16,7 @@
 #include <boost/asio/write.hpp>
 #include <boost/system/detail/error_code.hpp>
 #include <netinet/in.h>
+#include <sys/types.h>
 #include "log/logger.hpp"
 
 PeerConnection::PeerConnection(boost::asio::io_context &io_context, const Peer &peer, const std::string &info_hash,
@@ -355,10 +357,48 @@ void PeerConnection::handle_have(const std::vector< uint8_t > &payload)
 }
 
 void PeerConnection::handle_request(const std::vector< uint8_t > &payload)
-{}
+{
+  Logger::info("Ignoring request because no upload implemented");
+}
 
 void PeerConnection::handle_piece(const std::vector< uint8_t > &payload)
-{}
+{
+  if (payload.size() < 8) {
+    Logger::error("Payload too small");
+    return;
+  }
+  int piece_index = 0;
+  std::memcpy(&piece_index, payload.data(), 4);
+  piece_index = ntohl(piece_index);
+
+  int offset = 0;
+  std::memcpy(&offset, payload.data() + 4, 4);
+  offset = ntohl(offset);
+
+  std::vector< uint8_t > data(payload.begin() + 8, payload.end());
+  Logger::info("Received piece " + std::to_string(piece_index) + " offset: " + std::to_string(offset) + " size: " + std::to_string(data.size()));
+  if (on_piece_) {
+    on_piece_(piece_index, offset, data);
+  }
+}
 
 void PeerConnection::handle_cancel(const std::vector< uint8_t > &payload)
-{}
+{
+  Logger::info("Ignoring cancel because no upload implemented");
+}
+
+void PeerConnection::handle_bitfield(const std::vector< uint8_t > &payload)
+{
+  bitfield_.clear();
+  bitfield_.reserve(payload.size() * 8);
+  for (uint8_t byte : payload) {
+    for (int i = 7; i >= 0; --i) {
+      bitfield_.push_back((byte >> i) & 1);
+    }
+  }
+  int count = std::count(bitfield_.begin(), bitfield_.end(), true);
+  Logger::info("Bitfield received: " + std::to_string(bitfield_.size()) + " pieces, " + std::to_string(count) + " available");
+  if (on_bitfield_) {
+    on_bitfield_(bitfield_);
+  }
+}
