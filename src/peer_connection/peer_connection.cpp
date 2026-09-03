@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -108,6 +109,9 @@ void PeerConnection::send_handshake()
                              } else {
                                Logger::error("Handshake send failed: " + ec.message());
                                self->close_socket();
+                               if (self->on_error_) {
+                                 self->on_error_();
+                               }
                                return;
                              }
                            });
@@ -143,7 +147,11 @@ void PeerConnection::read_handshake_response()
                             if (!ec) {
                               if (!self->validate_handshake(self->buffer_, bytes_read)) {
                                 Logger::error("Bad handshake peer response");
+                                if (self->on_error_) {
+                                  self->on_error_();
+                                }
                               }
+                              self->state_ = State::Ready;
                               self->start_keepalive_timer();
                               self->read_loop();
                             } else {
@@ -205,6 +213,9 @@ void PeerConnection::read_length()
                           [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
                             if (ec) {
                               self->handle_read_error(ec);
+                              if (self->on_error_) {
+                                self->on_error_();
+                              }
                               return;
                             }
                             self->on_length_received();
@@ -227,6 +238,9 @@ void PeerConnection::read_message_id()
                           [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
                             if (ec) {
                               self->handle_read_error(ec);
+                              if (self->on_error_) {
+                                self->on_error_();
+                              }
                               return;
                             }
                             self->read_payload();
@@ -240,6 +254,10 @@ void PeerConnection::read_payload()
                           [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
                             if (ec) {
                               self->handle_read_error(ec);
+                              if (self->on_error_) {
+                                self->on_error_();
+                              }
+
                               return;
                             }
                             self->handle_message();
@@ -289,40 +307,58 @@ void PeerConnection::process_message(uint8_t message_id, const std::vector< uint
 
 void PeerConnection::handle_unchoke()
 {
-
+  choked_ = false;
+  Logger::info("Peer unchoked us");
+  if (on_unchoke_) {
+    on_unchoke_();
+  }
 }
 
 void PeerConnection::handle_choke()
 {
-
+  choked_ = true;
+  Logger::info("Peer chocked us");
+  if (on_choke_) {
+    on_choke_();
+  }
 }
 
 void PeerConnection::handle_interested()
 {
-
+  peer_interested_ = true;
+  Logger::info("Peer is interested in us");
 }
 
 void PeerConnection::handle_not_interested()
 {
-
+  peer_interested_ = false;
+  Logger::info("Peer is not interested in us");
 }
 
 void PeerConnection::handle_have(const std::vector< uint8_t > &payload)
 {
-
+  if (payload.size() < 4) {
+    Logger::error("Payload too small");
+    return;
+  }
+  int piece_index = 0;
+  std::memcpy(&piece_index, payload.data(), 4);
+  piece_index = ntohl(piece_index);
+  if (piece_index >= static_cast< int >(bitfield_.size())) {
+    bitfield_.resize(piece_index, false);
+  }
+  bitfield_[piece_index] = true;
+  Logger::info("Peer has piece " + std::to_string(piece_index));
+  if (on_have_) {
+    on_have_(piece_index);
+  }
 }
 
 void PeerConnection::handle_request(const std::vector< uint8_t > &payload)
-{
-
-}
+{}
 
 void PeerConnection::handle_piece(const std::vector< uint8_t > &payload)
-{
-
-}
+{}
 
 void PeerConnection::handle_cancel(const std::vector< uint8_t > &payload)
-{
-
-}
+{}

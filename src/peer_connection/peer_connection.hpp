@@ -34,12 +34,15 @@ private:
   uint8_t message_id_;
 
   std::shared_ptr< boost::asio::steady_timer > keepalive_timer_;
+  std::vector< bool > bitfield_;
+
   std::function< void(const std::vector< bool > &) > on_bitfield_;
   std::function< void(int) > on_have_;
   std::function< void() > on_unchoke_;
   std::function< void() > on_choke_;
   std::function< void(int, int, const std::vector< uint8_t > &) > on_piece_;
   std::function< void() > on_disconnect_;
+  std::function< void() > on_error_;
 
   void close_socket();
 
@@ -82,7 +85,7 @@ public:
   void set_on_choke(std::function< void() > callback);
   void set_on_piece(std::function< void(int piece_index, int offset, const std::vector< uint8_t > &data) > callback);
   void set_on_disconnect(std::function< void() > callback);
-
+  void set_on_error(std::function< void() >);
   ~PeerConnection();
 };
 
