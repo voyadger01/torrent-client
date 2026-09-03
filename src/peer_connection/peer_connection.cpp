@@ -16,6 +16,7 @@
 #include <boost/asio/write.hpp>
 #include <boost/system/detail/error_code.hpp>
 #include <netinet/in.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include "log/logger.hpp"
 
@@ -445,4 +446,19 @@ bool PeerConnection::is_choked() const
 bool PeerConnection::is_peer_interested() const
 {
   return peer_interested_;
+}
+
+void PeerConnection::stop()
+{
+  Logger::info("Stopping connection");
+  if (keepalive_timer_) {
+    keepalive_timer_->cancel();
+    keepalive_timer_.reset();
+  }
+
+  close_socket();
+  state_ = State::Disconnected;
+  if (on_disconnect_) {
+    on_disconnect_();
+  }
 }
