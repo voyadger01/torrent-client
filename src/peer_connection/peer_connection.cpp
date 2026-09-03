@@ -402,3 +402,15 @@ void PeerConnection::handle_bitfield(const std::vector< uint8_t > &payload)
     on_bitfield_(bitfield_);
   }
 }
+
+void PeerConnection::close_socket()
+{
+  boost::system::error_code ec;
+  if (socket_.is_open()) {
+    ec = socket_.close(ec);
+    if (ec) {
+      Logger::warn("Socket close error: " + ec.message());
+    }
+  }
+  state_ = State::Disconnected;
+}
