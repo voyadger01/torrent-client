@@ -362,7 +362,7 @@ void PeerConnection::handle_have(const std::vector< uint8_t > &payload)
   }
 }
 
-void PeerConnection::handle_request(const std::vector< uint8_t > &payload)
+void PeerConnection::handle_request(const std::vector< uint8_t > &)
 {
   Logger::info("Ignoring request because no upload implemented");
 }
@@ -389,7 +389,7 @@ void PeerConnection::handle_piece(const std::vector< uint8_t > &payload)
   }
 }
 
-void PeerConnection::handle_cancel(const std::vector< uint8_t > &payload)
+void PeerConnection::handle_cancel(const std::vector< uint8_t > &)
 {
   Logger::info("Ignoring cancel because no upload implemented");
 }
@@ -461,4 +461,31 @@ void PeerConnection::stop()
   if (on_disconnect_) {
     on_disconnect_();
   }
+}
+
+void PeerConnection::send_message(uint8_t message_id, const std::vector< uint8_t > &payload)
+{
+  if (state_ != State::Ready) {
+    Logger::error("Wrong state for sending message");
+    return;
+  }
+
+  std::vector< uint8_t > message;
+  message.reserve(5 + payload.size());
+  uint32_t length = htonl(payload.size() + 1);
+  message.insert(message.end(), reinterpret_cast< const uint8_t * >(&length),
+                 reinterpret_cast< const uint8_t * >(&length) + 4);
+  message.push_back(message_id);
+  message.insert(message.end(), payload.begin(), payload.end());
+
+  boost::asio::async_write(socket_, boost::asio::buffer(message),
+                           [self = shared_from_this(), message_id](const boost::system::error_code &ec, size_t) {
+                            if (ec) {
+                              Logger::error("Send message " + std::to_string(message_id) + "failed: " + ec.message());
+                              self->close_socket();
+                              if (self->on_disconnect_) {
+                                self->on_disconnect_();
+                              }
+                            }
+                           });
 }

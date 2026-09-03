@@ -78,6 +78,9 @@ private:
   bool has_piece(int piece_index) const;
   std::vector< bool > get_bitfield() const;
   std::string get_remote_peer_id() const;
+
+  void send_message(uint8_t message_id, const std::vector< uint8_t > &payload);
+
 public:
   PeerConnection(boost::asio::io_context &io_context, const Peer &peer, const std::string &info_hash,
                  const std::string &peer_id = peer_utils::generate_peer_id());
