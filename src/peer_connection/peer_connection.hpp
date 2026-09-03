@@ -6,8 +6,6 @@
 #include <string>
 #include <vector>
 #include <boost/asio.hpp>
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/system/detail/error_code.hpp>
 #include "tracker/peer.hpp"
 #include "tracker/peer_utils.hpp"
 

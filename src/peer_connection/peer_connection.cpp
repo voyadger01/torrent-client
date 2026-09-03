@@ -1,23 +1,4 @@
 #include "peer_connection.hpp"
-#include <algorithm>
-#include <chrono>
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
-#include <memory>
-#include <stdexcept>
-#include <string>
-#include <vector>
-#include <boost/asio/buffer.hpp>
-#include <boost/asio/error.hpp>
-#include <boost/asio/ip/address.hpp>
-#include <boost/asio/read.hpp>
-#include <boost/asio/steady_timer.hpp>
-#include <boost/asio/write.hpp>
-#include <boost/system/detail/error_code.hpp>
-#include <netinet/in.h>
-#include <sys/stat.h>
-#include <sys/types.h>
 #include "log/logger.hpp"
 
 PeerConnection::PeerConnection(boost::asio::io_context &io_context, const Peer &peer, const std::string &info_hash,
@@ -528,7 +509,7 @@ void PeerConnection::request_block(int piece_index, int offset, int length) // Ð
   std::memcpy(payload.data() + 4, &off, 4);
 
   uint32_t len = ntohl(length);
-  std::memcpy(payload.data() + 8, &length, 4);
+  std::memcpy(payload.data() + 8, &len, 4);
   send_message(6, payload);
   Logger::info("Requested piece " + std::to_string(piece_index) + " offset " + std::to_string(offset) + " length " + std::to_string(length));
 }
@@ -547,8 +528,7 @@ void PeerConnection::cancel_request(int piece_index, int offset, int length)
   std::memcpy(payload.data() + 4, &off, 4);
 
   uint32_t len = ntohl(length);
-  std::memcpy(payload.data() + 8, &length, 4);
+  std::memcpy(payload.data() + 8, &len, 4);
   send_message(6, payload);
   Logger::info("Cancel request piece " + std::to_string(piece_index) + " offset " + std::to_string(offset));
-
 }
