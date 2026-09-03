@@ -480,12 +480,37 @@ void PeerConnection::send_message(uint8_t message_id, const std::vector< uint8_t
 
   boost::asio::async_write(socket_, boost::asio::buffer(message),
                            [self = shared_from_this(), message_id](const boost::system::error_code &ec, size_t) {
-                            if (ec) {
-                              Logger::error("Send message " + std::to_string(message_id) + "failed: " + ec.message());
-                              self->close_socket();
-                              if (self->on_disconnect_) {
-                                self->on_disconnect_();
-                              }
-                            }
+                             if (ec) {
+                               Logger::error("Send message " + std::to_string(message_id) + "failed: " + ec.message());
+                               self->close_socket();
+                               if (self->on_disconnect_) {
+                                 self->on_disconnect_();
+                               }
+                             }
                            });
 }
+
+void PeerConnection::send_interested()
+{
+  if (state_ != State::Ready) {
+    Logger::error("Wrong state for interested");
+    return;
+  }
+  interested_ = true;
+  send_message(2, std::vector< uint8_t >{});
+}
+
+void PeerConnection::send_not_interested()
+{
+  if (state_ != State::Ready) {
+    Logger::error("Wrong state for interested");
+    return;
+  }
+  interested_ = true;
+  send_message(2, std::vector< uint8_t >{});
+}
+void PeerConnection::request_block(int piece_index, int offset, int length)
+{}
+
+void PeerConnection::cancel_request(int piece_index, int offset, int length)
+{}

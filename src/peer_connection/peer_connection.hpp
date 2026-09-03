@@ -71,8 +71,6 @@ private:
   void handle_message();
   void handle_read_error(const boost::system::error_code &ec);
 
-  void send_keepalive();
-
   bool is_peer_interested() const;
   bool is_choked() const;
   bool has_piece(int piece_index) const;
@@ -86,6 +84,12 @@ public:
                  const std::string &peer_id = peer_utils::generate_peer_id());
   void start();
   void stop();
+
+  void send_interested();
+  void send_not_interested();
+  void request_block(int piece_index, int offset, int length);
+  void cancel_request(int piece_index, int offset, int length);
+  void send_keepalive();
 
   void set_on_bitfield(std::function< void(const std::vector< bool > &) > callback);
   void set_on_have(std::function< void(int piece_index) > callback);
