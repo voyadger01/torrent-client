@@ -64,6 +64,15 @@ namespace
     strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", tm_info);
     return std::string(buffer);
   }
+
+  void calculate_offsets(std::vector< TorrentFileInfo > &files)
+  {
+    uint64_t offset = 0;
+    for (auto &file : files) {
+      file.offset = offset;
+      offset += file.length;
+    }
+  }
 }
 
 void TorrentFile::validate() const
@@ -240,8 +249,10 @@ std::vector< TorrentFileInfo > TorrentFile::getFiles() const
       result.push_back(fileInfo);
     }
   } catch (const std::exception &e) {
+    calculate_offsets(result);
     return result;
   }
+  calculate_offsets(result);
   return result;
 }
 

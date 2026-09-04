@@ -12,6 +12,8 @@ struct TorrentFileInfo
 {
   int64_t length;
   std::vector< std::string > path;
+  uint64_t offset;
+
   std::string getFileName() const;
   std::string getPathString() const;
   std::string getFileSize() const;
