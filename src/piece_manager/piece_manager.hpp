@@ -2,9 +2,14 @@
 #define PIECE_MANAGER_HPP
 
 #include <functional>
+#include <map>
+#include <mutex>
 #include <string>
 #include <vector>
+#include "piece_manager/block_info.hpp"
 #include "piece_manager/piece_info.hpp"
+
+
 class PieceManager
 {
 private:
@@ -24,10 +29,18 @@ private:
   std::function< void(double) > on_progress_;
 
   bool complete_;
+  std::mutex mutex_;
+  struct PeerInfo {
+    std::vector< bool > bitfield;
+    bool active;
+  };
+  std::map< int, PeerInfo > peers_;
 
   void initialize_pieces();
   void initialize_blocks(int piece_index, int piece_size);
 
+  int select_new_piece();
+  BlockInfo select_next_block_in_piece(int piece_index);
 public:
   PieceManager(const std::vector< std::string > &piece_hashes, int piece_length, int total_size,
                int block_size = DEFAULT_PIECE_SIZE);

@@ -59,3 +59,26 @@ void PieceManager::initialize_blocks(int piece_index, int piece_size)
   }
   piece.total_blocks = total_blocks;
 }
+
+BlockInfo PieceManager::get_next_block()
+{
+  if (complete_ || peers_.empty()) {
+    return BlockInfo(-1, 0, 0, false, false, {});
+  }
+  int piece_index = select_new_piece();
+  if (piece_index < 0) {
+    return BlockInfo(-1, 0, 0, false, false, {});    
+  }
+  BlockInfo block = select_next_block_in_piece(piece_index);
+  if (block.piece_index < 0) {
+    return BlockInfo(-1, 0, 0, false, false, {});
+  }
+  PieceInfo &piece = pieces_[piece_index];
+  for (auto &b : piece.blocks) {
+    if (b.offset == block.offset && b.length == block.length) {
+      b.requested = true;
+      break;
+    }
+  }
+  return block;
+}
