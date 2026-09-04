@@ -5,7 +5,6 @@
 #include <string>
 #include <vector>
 #include "piece_manager/piece_info.hpp"
-#include "torrent/torrent_file.hpp"
 class PieceManager
 {
 private:
@@ -24,10 +23,14 @@ private:
   std::function< void() > on_complete_;
   std::function< void(double) > on_progress_;
 
+  bool complete_;
+
+  void initialize_pieces();
+  void initialize_blocks(int piece_index, int piece_size);
+
 public:
   PieceManager(const std::vector< std::string > &piece_hashes, int piece_length, int total_size,
                int block_size = DEFAULT_PIECE_SIZE);
-  PieceManager(const TorrentFile &file);
 
   BlockInfo get_next_block();
   bool verify_piece(int piece_index) const;
