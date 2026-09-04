@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <mutex>
 #include <random>
 #include <string>
@@ -38,17 +39,27 @@ void PieceManager::initialize_pieces()
       piece_size = total_size_ - (total_pieces_ - 1) * piece_length_;
     }
 
-    initialize_blocks(i, piece_size);
+    initialize_blocks(i);
   }
 }
 
-void PieceManager::initialize_blocks(int piece_index, int piece_size)
+void PieceManager::initialize_blocks(int piece_index)
 {
   if (piece_index < 0 || piece_index >= total_pieces_) {
     return;
   }
   PieceInfo &piece = pieces_[piece_index];
   piece.blocks.clear();
+
+  int piece_size = piece_length_;
+  if (piece_index == total_pieces_ - 1) {
+    piece_size = total_size_ - (total_pieces_ - 1) * piece_length_;
+  }
+
+  if (piece_size <= 0) {
+    Logger::error("Invalid piece size for piece " + std::to_string(piece_index));
+    return;
+  }
   int total_blocks = 0;
   for (int offset = 0; offset < piece_size; offset += block_size_) {
     int block_len = std::min(block_size_, piece_size - offset);
@@ -491,4 +502,54 @@ bool PieceManager::is_piece_downloadable(int piece_index) const
     }
   }
   return false;
+}
+
+void PieceManager::save_state(const std::string &filename) const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+  std::ofstream file(filename, std::ios::binary);
+  if (!file) {
+    Logger::error("Failed to save state to " + filename);
+    return;
+  }
+  int32_t num_pieces = total_pieces_;
+  file.write(reinterpret_cast< const char * >(&num_pieces), sizeof(num_pieces));
+  for (const auto &piece : pieces_) {
+    uint8_t state = static_cast< uint8_t >(piece.state);
+    file.write(reinterpret_cast< const char * >(&state), sizeof(state));
+    int32_t received_blocks = piece.received_blocks;
+    file.write(reinterpret_cast< const char * >(&received_blocks), sizeof(received_blocks));
+  }
+  int64_t downloaded_bytes = total_bytes_downloaded_;
+  file.write(reinterpret_cast< const char * >(&downloaded_bytes), sizeof(downloaded_bytes));
+  Logger::info("State saved to " + filename);
+}
+
+void PieceManager::load_state(const std::string &filename)
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+  std::ifstream file(filename, std::ios::binary);
+  if (!file) {
+    Logger::error("No state file found");
+    return;
+  }
+  int32_t num_pieces = 0;
+  file.read(reinterpret_cast< char * >(&num_pieces), sizeof(num_pieces));
+  if (num_pieces != total_pieces_) {
+    Logger::error("State file has different number of pieces");
+    return;
+  }
+  for (int i = 0; i < total_pieces_; ++i) {
+    uint8_t state_byte = 0;
+    file.read(reinterpret_cast< char * >(&state_byte), sizeof(state_byte));
+    pieces_[i].state = static_cast< PieceInfo::State >(state_byte);
+    int32_t received_blocks = 0;
+    file.read(reinterpret_cast< char * >(&received_blocks), sizeof(received_blocks));
+    pieces_[i].received_blocks = received_blocks;
+    initialize_blocks(i);
+  }
+  int64_t downloaded_bytes = 0;
+  file.read(reinterpret_cast< char * >(&downloaded_bytes), sizeof(downloaded_bytes));
+  total_bytes_downloaded_ = downloaded_bytes;
+  Logger::info("State loaded from " + filename);
 }

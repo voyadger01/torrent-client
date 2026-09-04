@@ -76,7 +76,7 @@ private:
   size_t total_bytes_downloaded_ = 0;
 
   void initialize_pieces();
-  void initialize_blocks(int piece_index, int piece_size);
+  void initialize_blocks(int piece_index);
 
   int select_new_piece() const;
   int select_sequential() const;
