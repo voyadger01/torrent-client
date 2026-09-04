@@ -275,7 +275,8 @@ std::vector< bool > PieceManager::get_bitfield() const
   return bitfield;
 }
 
-bool PieceManager::verify_piece(int piece_index) const {
+bool PieceManager::verify_piece(int piece_index) const
+{
   std::lock_guard< std::mutex > lock(mutex_);
 
   if (piece_index < 0 || piece_index >= total_pieces_) {
@@ -288,11 +289,11 @@ bool PieceManager::verify_piece(int piece_index) const {
 
   std::vector< uint8_t > piece_data;
   size_t total_size = 0;
-  for (const auto& block : piece.blocks) {
-  total_size += block.data.size();
+  for (const auto &block : piece.blocks) {
+    total_size += block.data.size();
   }
   piece_data.reserve(total_size);
-  for (const auto& block : piece.blocks) {
+  for (const auto &block : piece.blocks) {
     piece_data.insert(piece_data.end(), block.data.begin(), block.data.end());
   }
   std::vector< uint8_t > hash(SHA_DIGEST_LENGTH);
@@ -307,7 +308,59 @@ bool PieceManager::verify_piece(int piece_index) const {
   if (is_valid) {
     Logger::info("Piece " + std::to_string(piece_index) + " verified");
   } else {
-    Logger::error("Piece " + std::to_string(piece_index) + " NOT verified");  
+    Logger::error("Piece " + std::to_string(piece_index) + " NOT verified");
   }
   return is_valid;
+}
+
+void PieceManager::mark_piece_complete(int piece_index)
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+  if (piece_index < 0 || piece_index >= total_pieces_) {
+    return;
+  }
+  auto &piece = pieces_[piece_index];
+  if (piece.state == PieceInfo::State::Complete) {
+    return;
+  }
+  piece.state = PieceInfo::State::Complete;
+  Logger::info("Piece " + std::to_string(piece_index) + " marked as complete");
+  if (on_piece_completed_) {
+    on_piece_completed_(piece_index);
+  }
+  if (on_progress_) {
+    on_progress_(progress());
+  }
+  if (completed_pieces() == total_pieces_) {
+    complete_ = true;
+    Logger::info("All pieces were downloaded");
+    if (on_complete_) {
+      on_complete_();
+    }
+  }
+}
+
+void PieceManager::mark_piece_corrupted(int piece_index)
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  if (piece_index < 0 || piece_index >= total_pieces_) {
+    return;
+  }
+  auto &piece = pieces_[piece_index];
+  if (piece.state == PieceInfo::State::Corrupted) {
+    return;
+  }
+  piece.state = PieceInfo::State::Corrupted;
+  piece.received_blocks = 0;
+  for (auto &block : piece.blocks) {
+    block.requested = false;
+    block.received = false;
+    block.data.clear();
+  }
+  Logger::warn("Piece " + std::to_string(piece_index) + " marked as corrupted, will be redownloaded...");
+
+  if (on_piece_corrupted_) {
+    on_piece_corrupted_(piece_index);
+  }
 }
