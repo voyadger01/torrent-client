@@ -1,9 +1,12 @@
 #include "piece_manager.hpp"
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <mutex>
 #include <string>
 #include <vector>
+#include <openssl/sha.h>
 #include "log/logger.hpp"
 #include "piece_manager/block_info.hpp"
 #include "piece_manager/piece_info.hpp"
@@ -270,4 +273,41 @@ std::vector< bool > PieceManager::get_bitfield() const
     }
   }
   return bitfield;
+}
+
+bool PieceManager::verify_piece(int piece_index) const {
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  if (piece_index < 0 || piece_index >= total_pieces_) {
+    return false;
+  }
+  const auto &piece = pieces_[piece_index];
+  if (piece.state != PieceInfo::State::Complete) {
+    return false;
+  }
+
+  std::vector< uint8_t > piece_data;
+  size_t total_size = 0;
+  for (const auto& block : piece.blocks) {
+  total_size += block.data.size();
+  }
+  piece_data.reserve(total_size);
+  for (const auto& block : piece.blocks) {
+    piece_data.insert(piece_data.end(), block.data.begin(), block.data.end());
+  }
+  std::vector< uint8_t > hash(SHA_DIGEST_LENGTH);
+  SHA1(piece_data.data(), piece_data.size(), hash.data());
+
+  const std::string &expected_hash = piece_hashes_[piece_index];
+  if (expected_hash.size() != SHA_DIGEST_LENGTH) {
+    Logger::error("Invalid hash length for piece " + std::to_string(piece_index));
+    return false;
+  }
+  bool is_valid = memcmp(expected_hash.data(), hash.data(), SHA_DIGEST_LENGTH) == 0;
+  if (is_valid) {
+    Logger::info("Piece " + std::to_string(piece_index) + " verified");
+  } else {
+    Logger::error("Piece " + std::to_string(piece_index) + " NOT verified");  
+  }
+  return is_valid;
 }
