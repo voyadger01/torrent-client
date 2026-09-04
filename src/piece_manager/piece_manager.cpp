@@ -214,3 +214,34 @@ void PieceManager::set_on_progress(std::function< void(double) > callback)
 {
   on_progress_ = std::move(callback);
 }
+
+void PieceManager::update_peer_bitfield(int peer_id, const std::vector< bool > &bitfield)
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  auto &peer = peers_[peer_id];
+  peer.bitfield = bitfield;
+  peer.active = true;
+}
+
+void PieceManager::update_peer_have(int peer_id, int piece_index)
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  auto &peer = peers_[peer_id];
+  if (piece_index >= static_cast< int >(peer.bitfield.size())) {
+    peer.bitfield.resize(piece_index + 1, false);
+  }
+  peer.bitfield[piece_index] = true;
+  peer.active = true;
+}
+
+void PieceManager::remove_peer(int peer_id)
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  auto it = peers_.find(peer_id);
+  if (it != peers_.end()) {
+    it->second.active = false;
+  }
+}
