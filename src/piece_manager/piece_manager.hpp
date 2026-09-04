@@ -1,6 +1,8 @@
 #ifndef PIECE_MANAGER_HPP
 #define PIECE_MANAGER_HPP
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -8,7 +10,6 @@
 #include <vector>
 #include "piece_manager/block_info.hpp"
 #include "piece_manager/piece_info.hpp"
-
 
 class PieceManager
 {
@@ -30,7 +31,8 @@ private:
 
   bool complete_;
   std::mutex mutex_;
-  struct PeerInfo {
+  struct PeerInfo
+  {
     std::vector< bool > bitfield;
     bool active;
   };
@@ -41,13 +43,33 @@ private:
 
   int select_new_piece();
   BlockInfo select_next_block_in_piece(int piece_index);
+
 public:
   PieceManager(const std::vector< std::string > &piece_hashes, int piece_length, int total_size,
                int block_size = DEFAULT_PIECE_SIZE);
 
   BlockInfo get_next_block();
+  void receive_block(int piece_index, int offset, const std::vector< uint8_t > &data);
+
   bool verify_piece(int piece_index) const;
+  void mark_piece_complete(int piece_index);
+  void mark_piece_corrupted(int piece_index);
+
   void update_peer_bitfield(int peer_id, const std::vector< bool > &bitfield);
+  void update_peer_have(int peer_id, int piece_index);
+  void remove_peer(int peer_id);
+
+  bool is_piece_complete(int piece_index);
+  std::vector< int > get_completed_pieces() const;
+  std::vector< bool > get_bitfield() const;
+  int total_pieces() const;
+  int completed_pieces() const;
+  size_t completed_bytes() const;
+  double progress() const;
+  bool is_complete() const;
+
+  void save_state(const std::string& filename) const;
+  void load_state(const std::string& filename);
 
   void set_on_piece_completed(std::function< void(int piece_index) > callback);
   void set_on_piece_corrupted(std::function< void(int piece_index) > callback);

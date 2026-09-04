@@ -67,7 +67,7 @@ BlockInfo PieceManager::get_next_block()
   }
   int piece_index = select_new_piece();
   if (piece_index < 0) {
-    return BlockInfo(-1, 0, 0, false, false, {});    
+    return BlockInfo(-1, 0, 0, false, false, {});
   }
   BlockInfo block = select_next_block_in_piece(piece_index);
   if (block.piece_index < 0) {
