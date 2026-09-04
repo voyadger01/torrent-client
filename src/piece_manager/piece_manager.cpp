@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <mutex>
+#include <random>
 #include <string>
 #include <vector>
 #include <openssl/sha.h>
@@ -18,6 +19,7 @@ PieceManager::PieceManager(const std::vector< std::string > &piece_hashes, int p
   total_size_(total_size),
   block_size_(block_size),
   total_pieces_(piece_hashes.size()),
+  strategy_(SelectionStrategy::SEQUENTIAL),
   complete_(false)
 {
   initialize_pieces();
@@ -395,19 +397,98 @@ BlockInfo PieceManager::select_next_block_in_piece(int piece_index)
 
 int PieceManager::select_sequential() const
 {
-
+  for (int i = 0; i < total_pieces_; ++i) {
+    if (is_piece_downloadable(i)) {
+      return i;
+    }
+  }
+  return -1;
 }
+
 int PieceManager::select_random() const
 {
-
+  std::vector< int > available;
+  for (int i = 0; i < total_pieces_; ++i) {
+    if (is_piece_downloadable(i)) {
+      available.push_back(i);
+    }
+  }
+  if (available.empty()) {
+    return -1;
+  }
+  std::random_device rd;
+  std::mt19937 gen(rd());
+  std::uniform_int_distribution<> dis(0, available.size() - 1);
+  return available[dis(gen)];
 }
 
 int PieceManager::select_rarest_first() const
 {
+  std::map< int, int > rarity = count_piece_rarity();
+  int best_piece = -1;
+  int best_rarity = INT_MAX;
 
+  for (int i = 0; i < total_pieces_; ++i) {
+    if (!is_piece_downloadable(i)) {
+      continue;
+    }
+    if (rarity.find(i) == rarity.end() || rarity[i] == 0) {
+      continue;
+    }
+    if (rarity[i] < best_rarity) {
+      best_rarity = rarity[i];
+      best_piece = i;
+    }
+  }
+
+  return best_piece;
+}
+
+std::map< int, int > PieceManager::count_piece_rarity() const
+{
+  std::map< int, int > rarity;
+  for (const auto &[peer_id, peer] : peers_) {
+    if (!peer.active) {
+      continue;
+    }
+    for (size_t i = 0; i < peer.bitfield.size(); ++i) {
+      if (peer.bitfield[i]) {
+        rarity[i]++;
+      }
+    }
+  }
+  return rarity;
 }
 
 void PieceManager::set_selection_strategy(SelectionStrategy strategy)
 {
+  std::lock_guard< std::mutex > lock(mutex_);
+  strategy_ = strategy;
+}
 
+bool PieceManager::is_piece_downloadable(int piece_index) const
+{
+  if (piece_index < 0 || piece_index >= total_pieces_) {
+    return false;
+  }
+  const auto &piece = pieces_[piece_index];
+  if (piece.state == PieceInfo::State::Complete) {
+    return false;
+  }
+  if (piece.state == PieceInfo::State::Downloading) {
+    return false;
+  }
+  if (piece.state == PieceInfo::State::Corrupted) {
+    return true;
+  }
+
+  for (const auto &[peer_id, peer] : peers_) {
+    if (!peer.active) {
+      continue;
+    }
+    if (piece_index < static_cast< int >(peer.bitfield.size()) && peer.bitfield[piece_index]) {
+      return true;
+    }
+  }
+  return false;
 }

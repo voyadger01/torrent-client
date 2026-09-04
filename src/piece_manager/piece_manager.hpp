@@ -64,6 +64,7 @@ private:
   std::function< void() > on_complete_;
   std::function< void(double) > on_progress_;
 
+  SelectionStrategy strategy_;
   bool complete_;
   mutable std::mutex mutex_;
   struct PeerInfo
@@ -82,8 +83,8 @@ private:
   int select_random() const;
   int select_rarest_first() const;
   BlockInfo select_next_block_in_piece(int piece_index);
-
-  SelectionStrategy strategy_;
+  bool is_piece_downloadable(int piece_index) const;
+  std::map< int, int > count_piece_rarity() const;
 };
 
 #endif
