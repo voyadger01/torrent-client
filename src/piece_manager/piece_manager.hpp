@@ -37,6 +37,7 @@ private:
     bool active;
   };
   std::map< int, PeerInfo > peers_;
+  size_t total_bytes_downloaded_ = 0;
 
   void initialize_pieces();
   void initialize_blocks(int piece_index, int piece_size);

@@ -1,7 +1,10 @@
 #include "piece_manager.hpp"
 #include <algorithm>
 #include <cstddef>
+#include <mutex>
+#include <string>
 #include <vector>
+#include "log/logger.hpp"
 #include "piece_manager/block_info.hpp"
 #include "piece_manager/piece_info.hpp"
 
@@ -81,4 +84,44 @@ BlockInfo PieceManager::get_next_block()
     }
   }
   return block;
+}
+
+void PieceManager::receive_block(int piece_index, int offset, const std::vector< uint8_t > &data)
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  if (piece_index < 0 || piece_index >= total_pieces_) {
+    Logger::error("Invalid piece index: " + std::to_string(piece_index));
+    return;
+  }
+
+  PieceInfo &piece = pieces_[piece_index];
+
+  auto it = std::find_if(piece.blocks.begin(), piece.blocks.end(), [offset](const BlockInfo& block) {
+    return block.offset == offset;
+  });
+
+  if (it == piece.blocks.end()) {
+    Logger::error("Block not found: piece " + std::to_string(piece_index) + " offset " + std::to_string(offset));
+    return;
+  }
+
+  if (it->received) {
+    Logger::error("Block already received: piece " + std::to_string(piece_index) + " offset " + std::to_string(offset));
+    return;
+  }
+  it->data = data;
+  it->received = true;
+  piece.received_blocks++;
+  total_bytes_downloaded_ += data.size();
+
+  if (piece.received_blocks == piece.total_blocks) {
+    Logger::info("All blocks received for piece " + std::to_string(piece_index));
+    piece.state = PieceInfo::State::Complete;
+    if (verify_piece(piece_index)) {
+      mark_piece_complete(piece_index);
+    } else {
+      mark_piece_corrupted(piece_index);
+    }
+  }
 }
