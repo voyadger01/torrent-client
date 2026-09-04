@@ -245,3 +245,29 @@ void PieceManager::remove_peer(int peer_id)
     it->second.active = false;
   }
 }
+
+std::vector< int > PieceManager::get_completed_pieces() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  std::vector< int > completed;
+  for (int i = 0; i < total_pieces_; ++i) {
+    if (pieces_[i].state == PieceInfo::State::Complete) {
+      completed.push_back(i);
+    }
+  }
+  return completed;
+}
+
+std::vector< bool > PieceManager::get_bitfield() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  std::vector< bool > bitfield(total_pieces_, false);
+  for (int i = 0; i < total_pieces_; ++i) {
+    if (pieces_[i].state == PieceInfo::State::Complete) {
+      bitfield[i] = true;
+    }
+  }
+  return bitfield;
+}
