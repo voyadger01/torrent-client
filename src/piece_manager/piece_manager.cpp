@@ -364,3 +364,50 @@ void PieceManager::mark_piece_corrupted(int piece_index)
     on_piece_corrupted_(piece_index);
   }
 }
+
+int PieceManager::select_new_piece() const
+{
+  switch (strategy_) {
+  case SelectionStrategy::RAREST_FIRST:
+    return select_rarest_first();
+  case SelectionStrategy::SEQUENTIAL:
+    return select_sequential();
+  case SelectionStrategy::RANDOM:
+    return select_random();
+  default:
+    return select_sequential();
+  }
+}
+
+BlockInfo PieceManager::select_next_block_in_piece(int piece_index)
+{
+  if (piece_index < 0 || piece_index >= total_pieces_) {
+    return BlockInfo{-1, 0, 0, false, false, {}};
+  }
+  const auto &piece = pieces_[piece_index];
+  for (const auto &block : piece.blocks) {
+    if (!block.requested && !block.received) {
+      return block;
+    }
+  }
+  return BlockInfo{-1, 0, 0, false, false, {}};
+}
+
+int PieceManager::select_sequential() const
+{
+
+}
+int PieceManager::select_random() const
+{
+
+}
+
+int PieceManager::select_rarest_first() const
+{
+
+}
+
+void PieceManager::set_selection_strategy(SelectionStrategy strategy)
+{
+
+}

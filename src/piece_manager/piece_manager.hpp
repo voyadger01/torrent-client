@@ -13,38 +13,6 @@
 
 class PieceManager
 {
-private:
-  static constexpr int DEFAULT_PIECE_SIZE = 16384;
-
-  std::vector< std::string > piece_hashes_;
-  int piece_length_;
-  int total_size_;
-  int block_size_;
-  int total_pieces_;
-
-  std::vector< PieceInfo > pieces_;
-
-  std::function< void(int) > on_piece_completed_;
-  std::function< void(int) > on_piece_corrupted_;
-  std::function< void() > on_complete_;
-  std::function< void(double) > on_progress_;
-
-  bool complete_;
-  mutable std::mutex mutex_;
-  struct PeerInfo
-  {
-    std::vector< bool > bitfield;
-    bool active;
-  };
-  std::map< int, PeerInfo > peers_;
-  size_t total_bytes_downloaded_ = 0;
-
-  void initialize_pieces();
-  void initialize_blocks(int piece_index, int piece_size);
-
-  int select_new_piece();
-  BlockInfo select_next_block_in_piece(int piece_index);
-
 public:
   PieceManager(const std::vector< std::string > &piece_hashes, int piece_length, int total_size,
                int block_size = DEFAULT_PIECE_SIZE);
@@ -76,6 +44,46 @@ public:
   void set_on_piece_corrupted(std::function< void(int piece_index) > callback);
   void set_on_complete(std::function< void() > callback);
   void set_on_progress(std::function< void(double progress) > callback);
+
+  enum class SelectionStrategy { SEQUENTIAL, RANDOM, RAREST_FIRST };
+  void set_selection_strategy(SelectionStrategy strategy);
+
+private:
+  static constexpr int DEFAULT_PIECE_SIZE = 16384;
+
+  std::vector< std::string > piece_hashes_;
+  int piece_length_;
+  int total_size_;
+  int block_size_;
+  int total_pieces_;
+
+  std::vector< PieceInfo > pieces_;
+
+  std::function< void(int) > on_piece_completed_;
+  std::function< void(int) > on_piece_corrupted_;
+  std::function< void() > on_complete_;
+  std::function< void(double) > on_progress_;
+
+  bool complete_;
+  mutable std::mutex mutex_;
+  struct PeerInfo
+  {
+    std::vector< bool > bitfield;
+    bool active;
+  };
+  std::map< int, PeerInfo > peers_;
+  size_t total_bytes_downloaded_ = 0;
+
+  void initialize_pieces();
+  void initialize_blocks(int piece_index, int piece_size);
+
+  int select_new_piece() const;
+  int select_sequential() const;
+  int select_random() const;
+  int select_rarest_first() const;
+  BlockInfo select_next_block_in_piece(int piece_index);
+
+  SelectionStrategy strategy_;
 };
 
 #endif
