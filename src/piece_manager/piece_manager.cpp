@@ -97,7 +97,7 @@ void PieceManager::receive_block(int piece_index, int offset, const std::vector<
 
   PieceInfo &piece = pieces_[piece_index];
 
-  auto it = std::find_if(piece.blocks.begin(), piece.blocks.end(), [offset](const BlockInfo& block) {
+  auto it = std::find_if(piece.blocks.begin(), piece.blocks.end(), [offset](const BlockInfo &block) {
     return block.offset == offset;
   });
 
@@ -124,4 +124,93 @@ void PieceManager::receive_block(int piece_index, int offset, const std::vector<
       mark_piece_corrupted(piece_index);
     }
   }
+}
+
+bool PieceManager::is_piece_complete(int piece_index) const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+  if (piece_index < 0 || piece_index >= total_pieces_) {
+    return false;
+  }
+  return pieces_[piece_index].state == PieceInfo::State::Complete;
+}
+
+int PieceManager::total_pieces() const
+{
+  return total_pieces_;
+}
+
+int PieceManager::completed_pieces() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  int count = 0;
+  for (const auto &piece : pieces_) {
+    if (piece.state == PieceInfo::State::Complete) {
+      count++;
+    }
+  }
+  return count;
+}
+
+size_t PieceManager::completed_bytes() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  size_t bytes = 0;
+  for (int i = 0; i < static_cast< int >(pieces_.size()); ++i) {
+    const auto &piece = pieces_[i];
+    if (piece.state == PieceInfo::State::Complete) {
+      int piece_size = piece_length_;
+      if (i == total_pieces_ - 1) {
+        piece_size = total_size_ - (total_pieces_ - 1) * piece_length_;
+      }
+      bytes += piece_size;
+    }
+  }
+  return bytes;
+}
+
+double PieceManager::progress() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  if (total_pieces_ == 0) {
+    return 0.0;
+  }
+
+  int completed = 0;
+  for (const auto &piece : pieces_) {
+    if (piece.state == PieceInfo::State::Complete) {
+      completed++;
+    }
+  }
+
+  return (static_cast< double >(completed) / total_pieces_) * 100.0;
+}
+
+bool PieceManager::is_complete() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+  return complete_;
+}
+
+void PieceManager::set_on_piece_completed(std::function< void(int) > callback)
+{
+  on_piece_completed_ = std::move(callback);
+}
+
+void PieceManager::set_on_piece_corrupted(std::function< void(int) > callback)
+{
+  on_piece_corrupted_ = std::move(callback);
+}
+
+void PieceManager::set_on_complete(std::function< void() > callback)
+{
+  on_complete_ = std::move(callback);
+}
+
+void PieceManager::set_on_progress(std::function< void(double) > callback)
+{
+  on_progress_ = std::move(callback);
 }

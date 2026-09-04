@@ -30,7 +30,7 @@ private:
   std::function< void(double) > on_progress_;
 
   bool complete_;
-  std::mutex mutex_;
+  mutable std::mutex mutex_;
   struct PeerInfo
   {
     std::vector< bool > bitfield;
@@ -60,7 +60,7 @@ public:
   void update_peer_have(int peer_id, int piece_index);
   void remove_peer(int peer_id);
 
-  bool is_piece_complete(int piece_index);
+  bool is_piece_complete(int piece_index) const;
   std::vector< int > get_completed_pieces() const;
   std::vector< bool > get_bitfield() const;
   int total_pieces() const;
@@ -69,8 +69,8 @@ public:
   double progress() const;
   bool is_complete() const;
 
-  void save_state(const std::string& filename) const;
-  void load_state(const std::string& filename);
+  void save_state(const std::string &filename) const;
+  void load_state(const std::string &filename);
 
   void set_on_piece_completed(std::function< void(int piece_index) > callback);
   void set_on_piece_corrupted(std::function< void(int piece_index) > callback);
