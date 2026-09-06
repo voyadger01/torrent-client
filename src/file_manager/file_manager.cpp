@@ -158,3 +158,42 @@ std::string FileManager::get_download_directory() const
 {
   return download_dir_;
 }
+
+bool FileManager::exists() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  for (const auto &file_info : files_) {
+    std::string full_path = build_full_path(file_info.getPathString());
+    if (!std::filesystem::exists(full_path)) {
+      return false;
+    }
+
+    auto file_size = std::filesystem::file_size(full_path);
+    if (file_size < static_cast< uint64_t >(file_info.length)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+uint64_t FileManager::get_downloaded_size() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  if (!initialized_) {
+    return 0;
+  }
+  if (downloaded_bytes_ > 0) {
+    return downloaded_bytes_;
+  }
+  uint64_t total = 0;
+  for (const auto &file_info : files_) {
+    std::string full_path = build_full_path(file_info.getPathString());
+    if (std::filesystem::exists(full_path)) {
+      auto file_size = std::filesystem::file_size(full_path);
+      total += file_size;
+    }
+  }
+  return total;
+}
