@@ -418,3 +418,99 @@ void TorrentClient::request_next_block_from_peer(PeerContext &ctx, const std::ve
   ctx.connection->request_block(block.piece_index, block.offset, block.length);
   ctx.last_activity = std::chrono::steady_clock::now();
 }
+
+void TorrentClient::update_stats()
+{
+  if (!piece_manager_) {
+    return;
+  }
+  std::lock_guard< std::mutex > lock(stats_mutex_);
+
+  update_progress_stats();
+  update_peer_stats();
+  calculate_speed();
+  calculate_eta();
+  notify_progress();
+  save_state_periodically();
+}
+
+void TorrentClient::update_progress_stats()
+{
+  stats_.progress = piece_manager_->progress();
+  stats_.downloaded_bytes = piece_manager_->completed_bytes();
+  stats_.total_bytes = torrent_->getTotalLength();
+  stats_.completed_pieces = piece_manager_->completed_pieces();
+  stats_.total_pieces = piece_manager_->total_pieces();
+}
+
+void TorrentClient::update_peer_stats()
+{
+  int active = 0;
+  for (const auto &[id, ctx] : peers_) {
+    if (ctx.connected && !ctx.choked) {
+      active++;
+    }
+  }
+  stats_.connected_peers = active;
+  stats_.total_peers = peers_.size() + pending_peers_.size();
+}
+
+void TorrentClient::calculate_speed()
+{
+  auto now = std::chrono::steady_clock::now();
+  auto elapsed = std::chrono::duration_cast< std::chrono::seconds >(now - previous_stats_time_).count();
+
+  if (elapsed > 0) {
+    uint64_t current = stats_.downloaded_bytes;
+    uint64_t diff = current - previous_downloaded_bytes_;
+    stats_.download_speed = static_cast< double >(diff) / elapsed;
+    previous_downloaded_bytes_ = current;
+    previous_stats_time_ = now;
+  }
+}
+
+void TorrentClient::calculate_eta()
+{
+  if (stats_.download_speed > 0 && stats_.progress < 100.0) {
+    uint64_t remaining = stats_.total_bytes - stats_.downloaded_bytes;
+    int64_t eta_seconds = static_cast< int64_t >(remaining / stats_.download_speed);
+
+    if (eta_seconds > 0) {
+      stats_.eta = format_eta(eta_seconds);
+    } else {
+      stats_.eta = "00:00";
+    }
+  } else {
+    stats_.eta = "N/A";
+  }
+}
+
+std::string TorrentClient::format_eta(int64_t seconds) const
+{
+  int hours = seconds / 3600;
+  int minutes = (seconds % 3600) / 60;
+  int secs = seconds % 60;
+
+  std::ostringstream oss;
+  if (hours > 0) {
+    oss << std::setw(2) << std::setfill('0') << hours << ":";
+  }
+  oss << std::setw(2) << std::setfill('0') << minutes << ":" << std::setw(2) << std::setfill('0') << secs;
+  return oss.str();
+}
+
+void TorrentClient::notify_progress()
+{
+  if (on_progress_) {
+    on_progress_(stats_);
+  }
+}
+
+void TorrentClient::save_state_periodically()
+{
+  auto now = std::chrono::steady_clock::now();
+  if (std::chrono::duration_cast< std::chrono::seconds >(now - last_save_time_).count() > 10) {
+    save_state();
+    last_save_time_ = now;
+  }
+}
