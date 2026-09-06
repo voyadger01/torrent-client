@@ -37,8 +37,8 @@ void TorrentClient::start()
     return;
   }
 
-  piece_manager_ =
-      std::make_unique< PieceManager >(torrent_->getPiecesArray(), torrent_->getPieceLength(), torrent_->getTotalLength());
+  piece_manager_ = std::make_unique< PieceManager >(torrent_->getPiecesArray(), torrent_->getPieceLength(),
+                                                    torrent_->getTotalLength());
   file_manager_ = std::make_unique< FileManager >(*torrent_, download_dir_);
   load_state();
 
@@ -132,4 +132,35 @@ void TorrentClient::resume()
   paused_ = false;
   Logger::info("Download resumed");
   assign_work_to_peers();
+}
+
+DownloadStats TorrentClient::get_stats() const
+{
+  std::lock_guard< std::mutex > lock(stats_mutex_);
+  return stats_;
+}
+
+bool TorrentClient::is_complete() const
+{
+  return complete_.load();
+}
+
+bool TorrentClient::is_running() const
+{
+  return running_.load();
+}
+
+void TorrentClient::set_on_progress(std::function< void(const DownloadStats &) > callback)
+{
+  on_progress_ = std::move(callback);
+}
+
+void TorrentClient::set_on_complete(std::function< void() > callback)
+{
+  on_complete_ = std::move(callback);
+}
+
+void TorrentClient::set_on_error(std::function< void(const std::string &) > callback)
+{
+  on_error_ = std::move(callback);
 }
