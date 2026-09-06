@@ -27,7 +27,7 @@ private:
   void resize_file_to_size(std::fstream &file, const std::string &path, uint64_t size);
   std::fstream &get_file_stream(const std::string &file_path);
   void close_all_files();
-  std::string build_full_path(const std::string &);
+  std::string build_full_path(const std::string &) const;
 
   std::vector< TorrentFileInfo > files_;
   std::string download_dir_;

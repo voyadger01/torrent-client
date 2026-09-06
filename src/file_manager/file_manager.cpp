@@ -98,3 +98,63 @@ void FileManager::resize_file_to_size(std::fstream &file, const std::string &pat
   file.flush();
   Logger::info("Created file: " + path + " (" + std::to_string(size) + " bytes)");
 }
+
+std::fstream &FileManager::get_file_stream(const std::string &file_path)
+{
+  auto it = open_files_.find(file_path);
+  if (it != open_files_.end()) {
+    return it->second;
+  }
+  std::fstream file(file_path, std::ios::binary | std::ios::in | std::ios::out);
+  if (!file) {
+    throw std::runtime_error("Failed to open file: " + file_path);
+  }
+  auto result = open_files_.emplace(file_path, std::move(file));
+  return result.first->second;
+}
+
+void FileManager::close_all_files()
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+  for (auto &[path, file] : open_files_) {
+    if (file.is_open()) {
+      file.flush();
+      file.close();
+    }
+  }
+  open_files_.clear();
+  Logger::debug("Closed all open files");
+}
+
+std::string FileManager::build_full_path(const std::string &relative_path) const
+{
+  std::filesystem::path result = std::filesystem::path(download_dir_) / relative_path;
+  return result.string();
+}
+
+void FileManager::create_directories()
+{
+  for (const auto &file_info : files_) {
+    std::string full_path = build_full_path(file_info.getPathString());
+    std::filesystem::path path_obj(full_path);
+
+    if (path_obj.has_parent_path()) {
+      std::filesystem::create_directories(path_obj.parent_path());
+    }
+  }
+}
+std::vector< TorrentFileInfo > FileManager::get_files() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+  return files_;
+}
+
+uint64_t FileManager::get_total_size() const
+{
+  return total_size_;
+}
+
+std::string FileManager::get_download_directory() const
+{
+  return download_dir_;
+}
