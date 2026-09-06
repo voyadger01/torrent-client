@@ -31,6 +31,7 @@ public:
 
 private:
   static constexpr int DEFAULT_MAX_PEERS = 20;
+  static constexpr int DEFAULT_LISTENING_PORT = 6881;
 
   bool load_torrent();
   void fetch_peers();
