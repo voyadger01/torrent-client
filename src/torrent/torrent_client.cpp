@@ -535,3 +535,33 @@ void TorrentClient::check_timeouts()
 
   refill_peers_if_needed();
 }
+
+void TorrentClient::save_state()
+{
+  if (!piece_manager_) {
+    return;
+  }
+  try {
+    piece_manager_->save_state(state_file_path_);
+    Logger::debug("State saved");
+  } catch (const std::exception &e) {
+    Logger::error("Failed to save state: " + std::string(e.what()));
+  }
+}
+
+void TorrentClient::load_state()
+{
+  if (state_loaded_) {
+    return;
+  }
+  if (!piece_manager_) {
+    return;
+  }
+  try {
+    piece_manager_->load_state(state_file_path_);
+    state_loaded_ = true;
+    Logger::info("State loaded");
+  } catch (const std::exception &e) {
+    Logger::info("No state file found or error loading: " + std::string(e.what()));
+  }
+}
