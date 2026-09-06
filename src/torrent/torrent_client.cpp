@@ -2,6 +2,8 @@
 #include "log/logger.hpp"
 #include "tracker/peer_utils.hpp"
 
+using std::make_unique;
+
 TorrentClient::TorrentClient(const std::string &torrent_path, const std::string &download_dir, int max_peers):
   state_file_path_(torrent_path + ".state"),
   torrent_path_(torrent_path),
@@ -23,4 +25,63 @@ TorrentClient::TorrentClient(const std::string &torrent_path, const std::string 
 TorrentClient::~TorrentClient()
 {
   stop();
+}
+
+void TorrentClient::start()
+{
+  if (running_) {
+    Logger::warn("Client already running");
+    return;
+  }
+  Logger::info("Starting torrent client...");
+  if (!load_torrent()) {
+    Logger::error("Failed to load torrent");
+    return;
+  }
+
+  piece_manager_ =
+      make_unique< PieceManager >(torrent_->getPiecesArray(), torrent_->getPieceLength(), torrent_->getTotalLength());
+  file_manager_ = std::make_unique< FileManager >(*torrent_, download_dir_);
+  load_state();
+
+  piece_manager_->set_on_piece_completed(std::bind(&TorrentClient::on_piece_completed, this, std::placeholders::_1));
+  piece_manager_->set_on_piece_corrupted(std::bind(&TorrentClient::on_piece_corrupted, this, std::placeholders::_1));
+  piece_manager_->set_on_complete(std::bind(&TorrentClient::on_download_complete, this));
+  tracker_ = std::make_unique< TrackerClient >(torrent_->getAnnounce(), peer_id_);
+
+  running_ = true;
+  paused_ = false;
+  complete_ = false;
+  io_thread_ = std::make_unique< std::thread >([this]() {
+    io_context_.run();
+  });
+
+  stats_timer_ = std::make_unique< boost::asio::steady_timer >(io_context_);
+  stats_timer_->expires_after(std::chrono::milliseconds(100));
+  stats_timer_->async_wait([this](const boost::system::error_code &error) {
+    if (!error && running_) {
+      update_stats();
+      stats_timer_->expires_after(std::chrono::seconds(1));
+      stats_timer_->async_wait([this](const boost::system::error_code &e) {
+        if (!e && running_)
+          update_stats();
+      });
+    }
+  });
+
+  timeout_timer_ = std::make_unique< boost::asio::steady_timer >(io_context_);
+  timeout_timer_->expires_after(std::chrono::seconds(30));
+  timeout_timer_->async_wait([this](const boost::system::error_code &error) {
+    if (!error && running_) {
+      check_timeouts();
+      timeout_timer_->expires_after(std::chrono::seconds(30));
+      timeout_timer_->async_wait([this](const boost::system::error_code &e) {
+        if (!e && running_)
+          check_timeouts();
+      });
+    }
+  });
+
+  fetch_peers();
+  Logger::info("Torrent client started successfully");
 }

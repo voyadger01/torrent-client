@@ -13,7 +13,8 @@
 #include "piece_manager/block_info.hpp"
 #include "piece_manager/piece_info.hpp"
 
-PieceManager::PieceManager(const std::vector< std::string > &piece_hashes, int piece_length, int total_size,
+template< class HashContainer >
+PieceManager::PieceManager(const HashContainer &piece_hashes, int piece_length, int total_size,
                            int block_size):
   piece_hashes_(piece_hashes),
   piece_length_(piece_length),
@@ -33,11 +34,6 @@ void PieceManager::initialize_pieces()
     pieces_[i].state = PieceInfo::State::Missing;
     pieces_[i].received_blocks = 0;
     pieces_[i].total_blocks = 0;
-
-    int piece_size = piece_length_;
-    if (i == total_pieces_ - 1) {
-      piece_size = total_size_ - (total_pieces_ - 1) * piece_length_;
-    }
 
     initialize_blocks(i);
   }

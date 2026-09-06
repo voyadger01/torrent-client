@@ -14,7 +14,8 @@
 class PieceManager
 {
 public:
-  PieceManager(const std::vector< std::string > &piece_hashes, int piece_length, int total_size,
+  template< class HashContainer >
+  PieceManager(const HashContainer &piece_hashes, int piece_length, int total_size,
                int block_size = DEFAULT_PIECE_SIZE);
 
   BlockInfo get_next_block();
