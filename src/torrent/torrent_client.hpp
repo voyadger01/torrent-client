@@ -74,6 +74,7 @@ private:
   void schedule_timeout_check();
   void on_stats_timer(const boost::system::error_code &error);
   void on_timeout_timer(const boost::system::error_code &error);
+  void check_timeouts();
 
   void assign_work_to_peers();
   bool is_peer_available(const PeerContext &ctx) const;
