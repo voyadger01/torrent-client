@@ -28,6 +28,7 @@ private:
   std::fstream &get_file_stream(const std::string &file_path);
   void close_all_files();
   std::string build_full_path(const std::string &) const;
+  const TorrentFileInfo *find_file_by_offset(uint64_t offset) const;
 
   std::vector< TorrentFileInfo > files_;
   std::string download_dir_;
