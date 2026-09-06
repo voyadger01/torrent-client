@@ -1,4 +1,6 @@
 #include "file_manager.hpp"
+#include <filesystem>
+#include <fstream>
 #include "log/logger.hpp"
 
 #ifdef _WIN32
@@ -25,4 +27,74 @@ FileManager::FileManager(const TorrentFile &torrent, const std::string &download
   Logger::info("  - Download directory: " + download_dir_);
 
   initialize_files();
+}
+
+FileManager::~FileManager()
+{
+  close_all_files();
+}
+
+void FileManager::initialize_files()
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+  create_directories();
+  for (const auto &file_info : files_) {
+    process_single_file(file_info);
+  }
+  initialized_ = true;
+  downloaded_bytes_ = get_downloaded_size();
+  Logger::info("File initialization complete. Total downloaded: " + std::to_string(downloaded_bytes_) + " bytes");
+}
+
+void FileManager::process_single_file(const TorrentFileInfo &file_info)
+{
+  std::string full_path = build_full_path(file_info.getPathString());
+  if (file_exists_and_valid(full_path, file_info.length)) {
+    Logger::debug("File exists: " + file_info.getPathString() + " ("
+                  + std::to_string(std::filesystem::file_size(full_path)) + " bytes)");
+    return;
+  }
+  create_or_resize_file(full_path, file_info);
+}
+
+bool FileManager::file_exists_and_valid(const std::string &path, uint64_t expected_size)
+{
+  if (!std::filesystem::exists(path)) {
+    return false;
+  }
+  auto file_size = std::filesystem::file_size(path);
+  if (file_size >= expected_size) {
+    return true;
+  }
+  Logger::info("Resizing file: " + path + " from " + std::to_string(file_size) + " to "
+               + std::to_string(expected_size));
+  return false;
+}
+
+void FileManager::create_or_resize_file(const std::string &path, const TorrentFileInfo &file_info)
+{
+  std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out | std::ios::trunc);
+  if (!file) {
+    Logger::error("Failed to create file: " + path);
+    return;
+  }
+  if (file_info.length > 0) {
+    resize_file_to_size(file, path, file_info.length);
+  } else {
+    Logger::info("Created empty file: " + file_info.getPathString());
+  }
+  file.close();
+}
+
+void FileManager::resize_file_to_size(std::fstream &file, const std::string &path, uint64_t size)
+{
+  file.seekp(size - 1, std::ios::beg);
+  if (!file) {
+    Logger::error("Failed to resize file: " + path);
+    return;
+  }
+  char zero = 0;
+  file.write(&zero, 1);
+  file.flush();
+  Logger::info("Created file: " + path + " (" + std::to_string(size) + " bytes)");
 }

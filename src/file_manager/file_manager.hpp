@@ -2,6 +2,7 @@
 #define FILE_MANAGER_HPP
 
 #include <mutex>
+#include <string>
 #include "torrent/torrent_file.hpp"
 class FileManager
 {
@@ -20,8 +21,13 @@ public:
 private:
   void create_directories();
   void initialize_files();
+  void process_single_file(const TorrentFileInfo &file_info);
+  bool file_exists_and_valid(const std::string &path, uint64_t expected_size);
+  void create_or_resize_file(const std::string &path, const TorrentFileInfo &file_info);
+  void resize_file_to_size(std::fstream &file, const std::string &path, uint64_t size);
   std::fstream &get_file_stream(const std::string &file_path);
   void close_all_files();
+  std::string build_full_path(const std::string &);
 
   std::vector< TorrentFileInfo > files_;
   std::string download_dir_;
