@@ -565,3 +565,119 @@ void TorrentClient::load_state()
     Logger::info("No state file found or error loading: " + std::string(e.what()));
   }
 }
+
+void TorrentClient::on_peer_bitfield(int peer_id, const std::vector< bool > &bitfield)
+{
+  auto it = peers_.find(peer_id);
+  if (it == peers_.end()) {
+    return;
+  }
+  it->second.connected = true;
+  it->second.last_activity = std::chrono::steady_clock::now();
+
+  piece_manager_->update_peer_bitfield(peer_id, bitfield);
+
+  if (peer_has_needed_piece(it->second)) {
+    it->second.connection->send_interested();
+    it->second.interested = true;
+  }
+
+  assign_work_to_peers();
+}
+
+void TorrentClient::on_peer_have(int peer_id, int piece_index)
+{
+  auto it = peers_.find(peer_id);
+  if (it == peers_.end()) {
+    return;
+  }
+  it->second.last_activity = std::chrono::steady_clock::now();
+
+  piece_manager_->update_peer_have(peer_id, piece_index);
+
+  if (!piece_manager_->is_piece_complete(piece_index) && !it->second.interested) {
+    it->second.connection->send_interested();
+    it->second.interested = true;
+  }
+
+  assign_work_to_peers();
+}
+
+void TorrentClient::on_peer_piece(int peer_id, int piece_index, int offset, const std::vector< uint8_t > &data)
+{
+  auto it = peers_.find(peer_id);
+  if (it == peers_.end()) {
+    return;
+  }
+  it->second.last_activity = std::chrono::steady_clock::now();
+  it->second.bytes_downloaded += data.size();
+
+  piece_manager_->receive_block(piece_index, offset, data);
+}
+
+void TorrentClient::on_peer_unchoke(int peer_id)
+{
+  auto it = peers_.find(peer_id);
+  if (it == peers_.end()) {
+    return;
+  }
+  it->second.choked = false;
+  it->second.last_activity = std::chrono::steady_clock::now();
+
+  Logger::debug("Peer " + std::to_string(peer_id) + " unchoked");
+  assign_work_to_peers();
+}
+
+void TorrentClient::on_peer_choke(int peer_id)
+{
+  auto it = peers_.find(peer_id);
+  if (it == peers_.end()) {
+    return;
+  }
+  it->second.choked = true;
+  it->second.last_activity = std::chrono::steady_clock::now();
+
+  Logger::debug("Peer " + std::to_string(peer_id) + " choked");
+}
+
+void TorrentClient::on_peer_disconnect(int peer_id)
+{
+  remove_peer(peer_id);
+}
+
+void TorrentClient::on_peer_error(int peer_id, const std::string &error)
+{
+  Logger::warn("Peer " + std::to_string(peer_id) + " error: " + error);
+  remove_peer(peer_id);
+}
+
+void TorrentClient::on_piece_completed(int piece_index)
+{
+  Logger::info("Piece " + std::to_string(piece_index) + " completed!");
+  save_state();
+}
+
+void TorrentClient::on_piece_corrupted(int piece_index)
+{
+  Logger::warn("Piece " + std::to_string(piece_index) + " corrupted, will redownload");
+  assign_work_to_peers();
+}
+
+void TorrentClient::on_download_complete()
+{
+  complete_ = true;
+  running_ = false;
+
+  Logger::info("========================================");
+  Logger::info("DOWNLOAD COMPLETE!");
+  Logger::info("========================================");
+  Logger::info("File: " + torrent_->getName());
+  Logger::info("Size: " + torrent_->getSizeStr());
+  Logger::info("Saved to: " + download_dir_);
+
+  save_state();
+
+  if (on_complete_) {
+    on_complete_();
+  }
+}
