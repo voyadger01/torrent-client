@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <mutex>
@@ -88,4 +89,35 @@ private:
   std::map< int, int > count_piece_rarity() const;
 };
 
+template< class HashContainer >
+PieceManager::PieceManager(const HashContainer &piece_hashes, int piece_length, int total_size, int block_size)
+{
+
+  piece_length_ = piece_length;
+  total_size_ = total_size;
+  block_size_ = block_size;
+  total_bytes_downloaded_ = 0;
+  complete_ = false;
+
+  piece_hashes_.clear();
+  piece_hashes_.reserve(piece_hashes.size());
+
+  for (const auto &hash : piece_hashes) {
+    std::string hash_str;
+    hash_str.resize(20);
+    if constexpr (std::is_same_v< std::decay_t< decltype(hash) >, std::array< unsigned char, 20 > >) {
+      std::memcpy(hash_str.data(), hash.data(), 20);
+    } else {
+      size_t copy_size = std::min< size_t >(20, hash.size());
+      std::memcpy(hash_str.data(), hash.data(), copy_size);
+      if (copy_size < 20) {
+        std::memset(hash_str.data() + copy_size, 0, 20 - copy_size);
+      }
+    }
+
+    piece_hashes_.push_back(hash_str);
+  }
+
+  total_pieces_ = static_cast< int >(piece_hashes_.size());
+}
 #endif

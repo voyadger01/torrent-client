@@ -13,20 +13,6 @@
 #include "piece_manager/block_info.hpp"
 #include "piece_manager/piece_info.hpp"
 
-template< class HashContainer >
-PieceManager::PieceManager(const HashContainer &piece_hashes, int piece_length, int total_size,
-                           int block_size):
-  piece_hashes_(piece_hashes),
-  piece_length_(piece_length),
-  total_size_(total_size),
-  block_size_(block_size),
-  total_pieces_(piece_hashes.size()),
-  strategy_(SelectionStrategy::SEQUENTIAL),
-  complete_(false)
-{
-  initialize_pieces();
-}
-
 void PieceManager::initialize_pieces()
 {
   pieces_.resize(total_pieces_);

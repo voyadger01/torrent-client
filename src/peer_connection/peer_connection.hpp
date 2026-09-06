@@ -12,6 +12,7 @@
 class PeerConnection: public std::enable_shared_from_this< PeerConnection >
 {
 private:
+  boost::asio::io_context &io_context_;
   std::string peer_id_;
   std::string remote_peer_id_;
   std::string info_hash_;
@@ -67,8 +68,6 @@ private:
   void read_message_id();
   void read_payload();
   void handle_message();
-  void handle_read_error(const boost::system::error_code &ec);
-
 
   void send_message(uint8_t message_id, const std::vector< uint8_t > &payload);
 

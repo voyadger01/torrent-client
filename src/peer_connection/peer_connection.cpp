@@ -1,8 +1,11 @@
 #include "peer_connection.hpp"
+#include <string>
+#include <boost/asio/io_context.hpp>
 #include "log/logger.hpp"
 
 PeerConnection::PeerConnection(boost::asio::io_context &io_context, const Peer &peer, const std::string &info_hash,
                                const std::string &peer_id):
+  io_context_(io_context),
   peer_id_(peer_id),
   info_hash_(info_hash),
   socket_(io_context),
@@ -79,7 +82,7 @@ void PeerConnection::set_on_disconnect(std::function< void() > callback)
   on_disconnect_ = std::move(callback);
 }
 
-void PeerConnection::set_on_error(std::function< void() > callback)
+void PeerConnection::set_on_error(std::function< void(int, const std::string &) > callback)
 {
   on_error_ = std::move(callback);
 }
@@ -99,7 +102,7 @@ void PeerConnection::send_handshake()
                                Logger::error("Handshake send failed: " + ec.message());
                                self->close_socket();
                                if (self->on_error_) {
-                                 self->on_error_();
+                                 self->on_error_(std::stoi(self->peer_id_), "");
                                }
                                return;
                              }
@@ -137,7 +140,7 @@ void PeerConnection::read_handshake_response()
                               if (!self->validate_handshake(self->buffer_, bytes_read)) {
                                 Logger::error("Bad handshake peer response");
                                 if (self->on_error_) {
-                                  self->on_error_();
+                                  self->on_error_(std::stoi(self->peer_id_), "");
                                 }
                               }
                               self->state_ = State::Ready;
@@ -155,7 +158,7 @@ void PeerConnection::read_handshake_response()
 
 void PeerConnection::start_keepalive_timer()
 {
-  keepalive_timer_ = std::make_shared< boost::asio::steady_timer >(socket_.get_executor().context());
+  keepalive_timer_ = std::make_shared< boost::asio::steady_timer >(io_context_);
   if (state_ != State::Ready) {
     return;
   }
@@ -201,9 +204,8 @@ void PeerConnection::read_length()
   boost::asio::async_read(socket_, boost::asio::buffer(&message_length_, sizeof(message_length_)),
                           [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
                             if (ec) {
-                              self->handle_read_error(ec);
                               if (self->on_error_) {
-                                self->on_error_();
+                                self->on_error_(std::stoi(self->peer_id_), "");
                               }
                               return;
                             }
@@ -226,9 +228,8 @@ void PeerConnection::read_message_id()
   boost::asio::async_read(socket_, boost::asio::buffer(&message_id_, sizeof(message_id_)),
                           [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
                             if (ec) {
-                              self->handle_read_error(ec);
                               if (self->on_error_) {
-                                self->on_error_();
+                                self->on_error_(std::stoi(self->peer_id_), "");
                               }
                               return;
                             }
@@ -242,9 +243,8 @@ void PeerConnection::read_payload()
   boost::asio::async_read(socket_, boost::asio::buffer(buffer_),
                           [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
                             if (ec) {
-                              self->handle_read_error(ec);
                               if (self->on_error_) {
-                                self->on_error_();
+                                self->on_error_(std::stoi(self->peer_id_), "");
                               }
 
                               return;
@@ -511,7 +511,8 @@ void PeerConnection::request_block(int piece_index, int offset, int length) // Ð
   uint32_t len = ntohl(length);
   std::memcpy(payload.data() + 8, &len, 4);
   send_message(6, payload);
-  Logger::info("Requested piece " + std::to_string(piece_index) + " offset " + std::to_string(offset) + " length " + std::to_string(length));
+  Logger::info("Requested piece " + std::to_string(piece_index) + " offset " + std::to_string(offset) + " length "
+               + std::to_string(length));
 }
 
 void PeerConnection::cancel_request(int piece_index, int offset, int length)
