@@ -1,5 +1,6 @@
 #include "torrent_client.hpp"
 #include "log/logger.hpp"
+#include "torrent_parser.hpp"
 #include "tracker/peer_utils.hpp"
 
 TorrentClient::TorrentClient(const std::string &torrent_path, const std::string &download_dir, int max_peers):
@@ -134,3 +135,25 @@ void TorrentClient::set_on_error(std::function< void(const std::string &) > call
 {
   on_error_ = std::move(callback);
 }
+
+bool TorrentClient::load_torrent()
+{
+  try {
+    TorrentParser torrent_parser;
+    torrent_ = std::make_unique< TorrentFile >(torrent_parser.parseFromFile(torrent_path_));
+
+    Logger::info("Torrent loaded: " + torrent_->getName());
+    Logger::info("  - Size: " + torrent_->getSizeStr());
+    Logger::info("  - Pieces: " + std::to_string(torrent_->getPiecesArray().size()));
+    Logger::info("  - Piece length: " + torrent_->getPieceLengthStr());
+    Logger::info("  - Info hash: " + torrent_->getInfoHashHex());
+
+    return true;
+
+  } catch (const std::exception &e) {
+    Logger::error("Exception while loading torrent: " + std::string(e.what()));
+    return false;
+  }
+}
+
+

@@ -104,7 +104,6 @@ private:
   void on_piece_corrupted(int piece_index);
   void on_download_complete();
 
-  std::string extract_raw_info(const std::string &content) const;
   std::string format_eta(int64_t seconds) const;
 
   std::unique_ptr< TorrentFile > torrent_;
