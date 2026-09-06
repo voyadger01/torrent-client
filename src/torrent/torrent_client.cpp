@@ -514,3 +514,24 @@ void TorrentClient::save_state_periodically()
     last_save_time_ = now;
   }
 }
+
+void TorrentClient::check_timeouts()
+{
+  auto now = std::chrono::steady_clock::now();
+
+  for (auto it = peers_.begin(); it != peers_.end();) {
+    auto &[id, ctx] = *it;
+    if (ctx.connected) {
+      auto idle = std::chrono::duration_cast< std::chrono::seconds >(now - ctx.last_activity).count();
+      if (idle > 120) {
+        Logger::warn("Peer " + std::to_string(id) + " timed out, disconnecting");
+        ctx.connection->stop();
+        it = peers_.erase(it);
+        continue;
+      }
+    }
+    ++it;
+  }
+
+  refill_peers_if_needed();
+}
