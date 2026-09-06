@@ -40,7 +40,7 @@ private:
   std::function< void() > on_choke_;
   std::function< void(int, int, const std::vector< uint8_t > &) > on_piece_;
   std::function< void() > on_disconnect_;
-  std::function< void() > on_error_;
+  std::function< void(int, const std::string &) > on_error_;
 
   void close_socket();
 
@@ -95,7 +95,7 @@ public:
   void set_on_choke(std::function< void() > callback);
   void set_on_piece(std::function< void(int piece_index, int offset, const std::vector< uint8_t > &data) > callback);
   void set_on_disconnect(std::function< void() > callback);
-  void set_on_error(std::function< void() >);
+  void set_on_error(std::function< void(int, const std::string &) >);
   ~PeerConnection();
 };
 

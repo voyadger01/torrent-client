@@ -212,9 +212,9 @@ void TorrentClient::schedule_timeout_check()
 
 void TorrentClient::on_stats_timer(const boost::system::error_code &error)
 {
-  if (error || !running_)
+  if (error || !running_) {
     return;
-
+  }
   update_stats();
 
   stats_timer_->expires_after(std::chrono::seconds(1));
@@ -226,8 +226,9 @@ void TorrentClient::on_stats_timer(const boost::system::error_code &error)
 
 void TorrentClient::on_timeout_timer(const boost::system::error_code &error)
 {
-  if (error || !running_)
+  if (error || !running_) {
     return;
+  }
 
   check_timeouts();
 
@@ -238,4 +239,122 @@ void TorrentClient::on_timeout_timer(const boost::system::error_code &error)
   });
 }
 
+void TorrentClient::fetch_peers()
+{
+  if (!tracker_) {
+    Logger::error("Tracker not initialized");
+    return;
+  }
+  Logger::info("Fetching peers from tracker...");
 
+  try {
+    auto resp = tracker_->announce(torrent_->getInfoHashBytesStr(), torrent_->getTotalLength());
+    auto peers = resp.peers;
+    Logger::info("Got " + std::to_string(peers.size()) + " peers from tracker");
+    for (const auto &peer : peers) {
+      pending_peers_.push_back(peer);
+    }
+    connect_to_peers(pending_peers_);
+  } catch (const std::exception &e) {
+    Logger::error("Failed to fetch peers: " + std::string(e.what()));
+    if (on_error_) {
+      on_error_("Failed to fetch peers: " + std::string(e.what()));
+    }
+  }
+}
+
+void TorrentClient::connect_to_peers(const std::vector< Peer > &peers)
+{
+  int connections_to_make = std::min(max_peers_ - static_cast< int >(peers_.size()), static_cast< int >(peers.size()));
+  if (connections_to_make <= 0) {
+    return;
+  }
+
+  Logger::info("Connecting to " + std::to_string(connections_to_make) + " peers...");
+  for (int i = 0; i < connections_to_make && i < static_cast< int >(peers.size()); ++i) {
+    create_peer_connection(peers[i]);
+  }
+  if (connections_to_make > 0) {
+    pending_peers_.erase(pending_peers_.begin(), pending_peers_.begin() + connections_to_make);
+  }
+}
+
+void TorrentClient::create_peer_connection(const Peer &peer)
+{
+  int peer_id = next_peer_id_++;
+  auto conn = std::make_shared< PeerConnection >(io_context_, peer, torrent_->getInfoHashBytesStr(), peer_id_);
+  setup_peer_callbacks(conn, peer_id);
+  add_peer_context(peer_id, peer, conn);
+  conn->start();
+}
+
+void TorrentClient::setup_peer_callbacks(std::shared_ptr< PeerConnection > conn, int peer_id)
+{
+  conn->set_on_bitfield([this, peer_id](const std::vector< bool > &bitfield) {
+    on_peer_bitfield(peer_id, bitfield);
+  });
+  conn->set_on_have([this, peer_id](int piece_index) {
+    on_peer_have(peer_id, piece_index);
+  });
+  conn->set_on_piece([this, peer_id](int piece_index, int offset, const std::vector< uint8_t > &data) {
+    on_peer_piece(peer_id, piece_index, offset, data);
+  });
+  conn->set_on_unchoke([this, peer_id]() {
+    on_peer_unchoke(peer_id);
+  });
+  conn->set_on_choke([this, peer_id]() {
+    on_peer_choke(peer_id);
+  });
+  conn->set_on_disconnect([this, peer_id]() {
+    on_peer_disconnect(peer_id);
+  });
+  conn->set_on_error([this, peer_id](int, const std::string &error) {
+    on_peer_error(peer_id, error);
+  });
+}
+
+void TorrentClient::add_peer_context(int peer_id, const Peer &peer, std::shared_ptr< PeerConnection > conn)
+{
+  PeerContext ctx;
+  ctx.connection = conn;
+  ctx.peer_id = peer_id;
+  ctx.ip = peer.ip;
+  ctx.port = peer.port;
+  ctx.connected = false;
+  ctx.choked = true;
+  ctx.interested = false;
+  ctx.last_activity = std::chrono::steady_clock::now();
+  ctx.bytes_downloaded = 0;
+  ctx.speed = 0;
+
+  peers_[peer_id] = ctx;
+}
+
+void TorrentClient::refill_peers_if_needed()
+{
+  int active = 0;
+  for (const auto &[id, ctx] : peers_) {
+    if (ctx.connected && !ctx.choked) {
+      active++;
+    }
+  }
+  if (active < max_peers_ / 2 && !pending_peers_.empty() && !complete_) {
+    Logger::info("Refilling peers...");
+    connect_to_peers(pending_peers_);
+  }
+}
+
+void TorrentClient::remove_peer(int peer_id)
+{
+  auto it = peers_.find(peer_id);
+  if (it == peers_.end()) {
+    return;
+  }
+  Logger::info("Peer " + std::to_string(peer_id) + " disconnected (" + it->second.ip + ":"
+               + std::to_string(it->second.port) + ")");
+  piece_manager_->remove_peer(peer_id);
+  peers_.erase(it);
+  if (!pending_peers_.empty() && !complete_) {
+    connect_to_peers(pending_peers_);
+  }
+}
