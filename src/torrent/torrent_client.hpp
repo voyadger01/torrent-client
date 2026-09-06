@@ -78,7 +78,7 @@ private:
 
   void assign_work_to_peers();
   bool is_peer_available(const PeerContext &ctx) const;
-  bool peer_has_needed_piece(const PeerContext &ctx, const std::vector< bool > &bitfield);
+  bool peer_has_needed_piece(const PeerContext &ctx);
   void send_interested_if_needed(PeerContext &ctx);
   void request_next_block_from_peer(PeerContext &ctx, const std::vector< bool > &bitfield);
 

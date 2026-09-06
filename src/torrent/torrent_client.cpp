@@ -178,11 +178,12 @@ void TorrentClient::start_timers()
 
 void TorrentClient::load_resume_state()
 {
-  if (state_loaded_)
+  if (state_loaded_) {
     return;
-  if (!piece_manager_)
+  }
+  if (!piece_manager_) {
     return;
-
+  }
   try {
     piece_manager_->load_state(state_file_path_);
     state_loaded_ = true;
@@ -357,4 +358,63 @@ void TorrentClient::remove_peer(int peer_id)
   if (!pending_peers_.empty() && !complete_) {
     connect_to_peers(pending_peers_);
   }
+}
+
+void TorrentClient::assign_work_to_peers()
+{
+  if (paused_ || complete_) {
+    return;
+  }
+
+  std::lock_guard< std::mutex > lock(stats_mutex_);
+
+  for (auto &[id, ctx] : peers_) {
+    if (!is_peer_available(ctx)) {
+      continue;
+    }
+    auto bitfield = ctx.connection->get_bitfield();
+    if (bitfield.empty()) {
+      continue;
+    }
+    if (!ctx.interested) {
+      if (peer_has_needed_piece(ctx)) {
+        ctx.connection->send_interested();
+        ctx.interested = true;
+      }
+      {
+        continue;
+      }
+    }
+
+    request_next_block_from_peer(ctx, bitfield);
+  }
+}
+
+bool TorrentClient::is_peer_available(const PeerContext &ctx) const
+{
+  return ctx.connected && !ctx.choked && ctx.connection != nullptr;
+}
+
+bool TorrentClient::peer_has_needed_piece(const PeerContext &ctx)
+{
+  const auto &bitfield = ctx.connection->get_bitfield();
+  for (int i = 0; i < static_cast< int >(bitfield.size()); ++i) {
+    if (bitfield[i] && !piece_manager_->is_piece_complete(i)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void TorrentClient::request_next_block_from_peer(PeerContext &ctx, const std::vector< bool > &bitfield)
+{
+  auto block = piece_manager_->get_next_block();
+  if (block.piece_index < 0) {
+    return;
+  }
+  if (block.piece_index >= static_cast< int >(bitfield.size()) || !bitfield[block.piece_index]) {
+    return;
+  }
+  ctx.connection->request_block(block.piece_index, block.offset, block.length);
+  ctx.last_activity = std::chrono::steady_clock::now();
 }
