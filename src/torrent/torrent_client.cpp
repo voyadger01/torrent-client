@@ -2,8 +2,6 @@
 #include "log/logger.hpp"
 #include "tracker/peer_utils.hpp"
 
-using std::make_unique;
-
 TorrentClient::TorrentClient(const std::string &torrent_path, const std::string &download_dir, int max_peers):
   state_file_path_(torrent_path + ".state"),
   torrent_path_(torrent_path),
@@ -40,7 +38,7 @@ void TorrentClient::start()
   }
 
   piece_manager_ =
-      make_unique< PieceManager >(torrent_->getPiecesArray(), torrent_->getPieceLength(), torrent_->getTotalLength());
+      std::make_unique< PieceManager >(torrent_->getPiecesArray(), torrent_->getPieceLength(), torrent_->getTotalLength());
   file_manager_ = std::make_unique< FileManager >(*torrent_, download_dir_);
   load_state();
 
@@ -84,4 +82,54 @@ void TorrentClient::start()
 
   fetch_peers();
   Logger::info("Torrent client started successfully");
+}
+
+void TorrentClient::stop()
+{
+  if (!running_) {
+    return;
+  }
+  Logger::info("Stopping torrent client...");
+  running_ = false;
+  if (stats_timer_) {
+    stats_timer_->cancel();
+    stats_timer_.reset();
+  }
+  if (timeout_timer_) {
+    timeout_timer_->cancel();
+    timeout_timer_.reset();
+  }
+  for (auto &[id, peer] : peers_) {
+    if (peer.connection) {
+      peer.connection->stop();
+    }
+  }
+  peers_.clear();
+  save_state();
+  io_context_.stop();
+  if (io_thread_ && io_thread_->joinable()) {
+    io_thread_->join();
+  }
+  Logger::info("Torrent client stopped");
+}
+
+void TorrentClient::pause()
+{
+  if (!running_) {
+    Logger::warn("Client not running, cannot pause");
+    return;
+  }
+  paused_ = true;
+  Logger::info("Download paused");
+}
+
+void TorrentClient::resume()
+{
+  if (!running_) {
+    Logger::warn("Client not running, cannot resume");
+    return;
+  }
+  paused_ = false;
+  Logger::info("Download resumed");
+  assign_work_to_peers();
 }
