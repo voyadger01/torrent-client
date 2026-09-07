@@ -31,7 +31,7 @@ private:
   std::vector< uint8_t > buffer_;
   uint32_t message_length_;
   uint8_t message_id_;
-
+  int numeric_peer_id_;
   std::shared_ptr< boost::asio::steady_timer > keepalive_timer_;
   std::vector< bool > bitfield_;
 
@@ -72,7 +72,7 @@ private:
   void send_message(uint8_t message_id, const std::vector< uint8_t > &payload);
 
 public:
-  PeerConnection(boost::asio::io_context &io_context, const Peer &peer, const std::string &info_hash,
+  PeerConnection(boost::asio::io_context &io_context, const Peer &peer, const std::string &info_hash, int numeric_peer_id,
                  const std::string &peer_id = peer_utils::generate_peer_id());
   void start();
   void stop();

@@ -99,8 +99,11 @@ TrackerResponce TrackerClient::announce(const std::string &info_hash, int64_t si
   path += "&downloaded=0";
   path += "&left=" + std::to_string(size);
   auto res = client.Get(path);
+  client.set_connection_timeout(5);
+  client.set_read_timeout(10);
   if (!res || res->status != 200) {
-    throw std::runtime_error("tracker request failed: " + (res ? std::to_string(res->status) + '\n' : "no response\n"));
+    throw std::runtime_error("tracker request failed: " +
+                             (res ? std::to_string(res->status) + '\n' : "no response\n"));
   }
   return parse_responce(res->body);
 }
@@ -117,18 +120,18 @@ void TrackerClient::set_peer_id(const std::string &peer_id)
 
 void TrackerClient::parse_url(const std::string &url)
 {
-  size_t pos = url.find("://");
-  if (pos == std::string::npos) {
+  size_t scheme_end = url.find("://");
+  if (scheme_end == std::string::npos) {
     throw std::runtime_error("Invalid tracker URL: no protocol\n");
   }
-  pos += 3;
-  size_t path_start = url.find("/", pos);
+  std::string after_scheme = url.substr(scheme_end + 3);
+  size_t path_start = after_scheme.find("/");
   if (path_start == std::string::npos) {
-    tracker_host_ = url;
+    tracker_host_ = after_scheme;
     announce_path_ = "/";
   } else {
-    tracker_host_ = url.substr(0, path_start);
-    announce_path_ = url.substr(path_start);
+    tracker_host_ = after_scheme.substr(0, path_start);
+    announce_path_ = after_scheme.substr(path_start);
   }
 }
 

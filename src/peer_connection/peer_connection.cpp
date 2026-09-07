@@ -4,7 +4,7 @@
 #include "log/logger.hpp"
 
 PeerConnection::PeerConnection(boost::asio::io_context &io_context, const Peer &peer, const std::string &info_hash,
-                               const std::string &peer_id):
+                                int numeric_peer_id, const std::string &peer_id):
   io_context_(io_context),
   peer_id_(peer_id),
   info_hash_(info_hash),
@@ -13,7 +13,8 @@ PeerConnection::PeerConnection(boost::asio::io_context &io_context, const Peer &
   choked_(true),
   interested_(false),
   peer_choked_(true),
-  peer_interested_(false)
+  peer_interested_(false),
+  numeric_peer_id_(numeric_peer_id)
 {
   boost::system::error_code ec;
   auto address = boost::asio::ip::make_address(peer.ip);

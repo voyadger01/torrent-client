@@ -1,5 +1,6 @@
 #include "torrent_parser.hpp"
 #include <fstream>
+#include <iostream>
 #include <map>
 #include <sstream>
 #include <stdexcept>
@@ -21,8 +22,9 @@ TorrentFile TorrentParser::parse()
 {
   TorrentFile res;
   try {
-    res = TorrentFile(std::get< std::map< std::string, BencodeValue > >(parser.parse_root().value), parser.getRawInfo());
-  } catch (const std::exception &e) {
+    auto parsed_value = parser.parse_root();
+    res = TorrentFile(std::get< std::map< std::string, BencodeValue > >(parsed_value.value), parser.getRawInfo());  } 
+  catch (const std::exception &e) {
     throw TorrentParserException(e.what());
   }
   return res;

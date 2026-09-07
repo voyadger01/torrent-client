@@ -284,7 +284,7 @@ void TorrentClient::connect_to_peers(const std::vector< Peer > &peers)
 void TorrentClient::create_peer_connection(const Peer &peer)
 {
   int peer_id = next_peer_id_++;
-  auto conn = std::make_shared< PeerConnection >(io_context_, peer, torrent_->getInfoHashBytesStr(), peer_id_);
+  auto conn = std::make_shared< PeerConnection >(io_context_, peer, torrent_->getInfoHashBytesStr(), peer_id, peer_id_);
   setup_peer_callbacks(conn, peer_id);
   add_peer_context(peer_id, peer, conn);
   conn->start();
