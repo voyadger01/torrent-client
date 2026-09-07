@@ -62,12 +62,24 @@ BencodeValue BencodeParser::parse_list()
   return BencodeValue{list};
 }
 
+BencodeValue BencodeParser::parse_root()
+{
+  if (pos >= data.size()) {
+    throw std::invalid_argument("Empty data\n");
+  }
+  if (data[pos] != 'd') {
+    throw std::invalid_argument("Root is not a dictionary\n");
+  }
+  return parse_dictionary(true);
+}
+
 BencodeValue BencodeParser::parse_dictionary(bool is_root)
 {
   pos++;
   dict dict;
   bool is_info_dict = false;
   size_t info_start = 0;
+  size_t info_end = 0;
 
   while (pos < data.size() && data[pos] != 'e') {
     BencodeValue keyValue = parse();
@@ -77,9 +89,12 @@ BencodeValue BencodeParser::parse_dictionary(bool is_root)
     std::string key = std::get< std::string >(keyValue.value);
     if (is_root && key == "info") {
       is_info_dict = true;
-      info_start = pos;
+      info_start = pos; 
     }
     BencodeValue value = parse();
+    if (is_root && key == "info") {
+      info_end = pos;
+    }
     dict[key] = value;
   }
   if (pos >= data.size()) {
@@ -87,7 +102,7 @@ BencodeValue BencodeParser::parse_dictionary(bool is_root)
   }
   pos++;
   if (is_root && is_info_dict) {
-    rawInfoData = extract_raw_dictionary(info_start);
+    rawInfoData = data.substr(info_start, info_end - info_start);
   }
 
   return BencodeValue{dict};

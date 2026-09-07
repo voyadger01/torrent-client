@@ -48,10 +48,11 @@ void TorrentClient::start()
   running_ = true;
   paused_ = false;
   complete_ = false;
-  start_io_thread();
   start_timers();
-  fetch_peers();
-
+  boost::asio::post(io_context_, [this]() {
+    fetch_peers();
+  });
+  start_io_thread();
   Logger::info("Torrent client started successfully");
 }
 

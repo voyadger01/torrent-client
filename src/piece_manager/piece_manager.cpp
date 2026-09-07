@@ -319,54 +319,65 @@ bool PieceManager::verify_piece(int piece_index) const
 
 void PieceManager::mark_piece_complete(int piece_index)
 {
-  std::lock_guard< std::mutex > lock(mutex_);
-  if (piece_index < 0 || piece_index >= total_pieces_) {
-    return;
-  }
-  auto &piece = pieces_[piece_index];
-  if (piece.state == PieceInfo::State::Complete) {
-    return;
-  }
-  piece.state = PieceInfo::State::Complete;
-  Logger::info("Piece " + std::to_string(piece_index) + " marked as complete");
-  if (on_piece_completed_) {
-    on_piece_completed_(piece_index);
-  }
-  if (on_progress_) {
-    on_progress_(progress());
-  }
-  if (completed_pieces() == total_pieces_) {
-    complete_ = true;
-    Logger::info("All pieces were downloaded");
-    if (on_complete_) {
-      on_complete_();
+  bool call_piece_completed = false;
+  bool call_on_complete = false;
+  double prog = 0.0;
+
+  {
+    std::lock_guard< std::mutex > lock(mutex_);
+    if (piece_index < 0 || piece_index >= total_pieces_)
+      return;
+    auto &piece = pieces_[piece_index];
+    if (piece.state == PieceInfo::State::Complete)
+      return;
+    piece.state = PieceInfo::State::Complete;
+    Logger::info("Piece " + std::to_string(piece_index) + " marked as complete");
+
+    call_piece_completed = true;
+
+    int completed = 0;
+    for (const auto &p : pieces_)
+      if (p.state == PieceInfo::State::Complete)
+        completed++;
+    prog = (static_cast< double >(completed) / total_pieces_) * 100.0;
+
+    if (completed == total_pieces_) {
+      complete_ = true;
+      call_on_complete = true;
+      Logger::info("All pieces were downloaded");
     }
   }
+
+  if (call_piece_completed && on_piece_completed_)
+    on_piece_completed_(piece_index);
+  if (on_progress_)
+    on_progress_(prog);
+  if (call_on_complete && on_complete_)
+    on_complete_();
 }
 
 void PieceManager::mark_piece_corrupted(int piece_index)
 {
-  std::lock_guard< std::mutex > lock(mutex_);
-
-  if (piece_index < 0 || piece_index >= total_pieces_) {
-    return;
+  bool call_corrupted = false;
+  {
+    std::lock_guard< std::mutex > lock(mutex_);
+    if (piece_index < 0 || piece_index >= total_pieces_)
+      return;
+    auto &piece = pieces_[piece_index];
+    if (piece.state == PieceInfo::State::Corrupted)
+      return;
+    piece.state = PieceInfo::State::Corrupted;
+    piece.received_blocks = 0;
+    for (auto &block : piece.blocks) {
+      block.requested = false;
+      block.received = false;
+      block.data.clear();
+    }
+    Logger::warn("Piece " + std::to_string(piece_index) + " marked as corrupted, will be redownloaded...");
+    call_corrupted = true;
   }
-  auto &piece = pieces_[piece_index];
-  if (piece.state == PieceInfo::State::Corrupted) {
-    return;
-  }
-  piece.state = PieceInfo::State::Corrupted;
-  piece.received_blocks = 0;
-  for (auto &block : piece.blocks) {
-    block.requested = false;
-    block.received = false;
-    block.data.clear();
-  }
-  Logger::warn("Piece " + std::to_string(piece_index) + " marked as corrupted, will be redownloaded...");
-
-  if (on_piece_corrupted_) {
+  if (call_corrupted && on_piece_corrupted_)
     on_piece_corrupted_(piece_index);
-  }
 }
 
 int PieceManager::select_new_piece() const

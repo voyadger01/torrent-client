@@ -42,7 +42,15 @@ void FileManager::initialize_files()
     process_single_file(file_info);
   }
   initialized_ = true;
-  downloaded_bytes_ = get_downloaded_size();
+  uint64_t total = 0;
+  for (const auto &file_info : files_) {
+    std::string full_path = build_full_path(file_info.getPathString());
+    if (std::filesystem::exists(full_path)) {
+      auto file_size = std::filesystem::file_size(full_path);
+      total += file_size;
+    }
+  }
+  downloaded_bytes_ = total;
   Logger::info("File initialization complete. Total downloaded: " + std::to_string(downloaded_bytes_) + " bytes");
 }
 

@@ -30,6 +30,7 @@ public:
 
   BencodeValue parse();
   BencodeValue parse(const std::string &str);
+  BencodeValue parse_root();
 
   std::string getData() const noexcept;
   std::string getRawInfo() const noexcept;
