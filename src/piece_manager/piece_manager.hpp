@@ -21,6 +21,7 @@ public:
 
   BlockInfo get_next_block();
   void receive_block(int piece_index, int offset, const std::vector< uint8_t > &data);
+  std::vector< uint8_t > get_piece_data(int piece_index) const;
 
   bool verify_piece(int piece_index) const;
   void mark_piece_complete(int piece_index);
@@ -119,5 +120,7 @@ PieceManager::PieceManager(const HashContainer &piece_hashes, int piece_length, 
   }
 
   total_pieces_ = static_cast< int >(piece_hashes_.size());
+
+  initialize_pieces();
 }
 #endif

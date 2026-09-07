@@ -86,36 +86,45 @@ BlockInfo PieceManager::get_next_block()
 
 void PieceManager::receive_block(int piece_index, int offset, const std::vector< uint8_t > &data)
 {
-  std::lock_guard< std::mutex > lock(mutex_);
+  bool piece_completed = false;
 
-  if (piece_index < 0 || piece_index >= total_pieces_) {
-    Logger::error("Invalid piece index: " + std::to_string(piece_index));
-    return;
+  {
+    std::lock_guard< std::mutex > lock(mutex_);
+
+    if (piece_index < 0 || piece_index >= total_pieces_) {
+      Logger::error("Invalid piece index: " + std::to_string(piece_index));
+      return;
+    }
+
+    PieceInfo &piece = pieces_[piece_index];
+
+    auto it = std::find_if(piece.blocks.begin(), piece.blocks.end(), [offset](const BlockInfo &block) {
+      return block.offset == offset;
+    });
+
+    if (it == piece.blocks.end()) {
+      Logger::error("Block not found: piece " + std::to_string(piece_index) + " offset " + std::to_string(offset));
+      return;
+    }
+
+    if (it->received) {
+      Logger::error("Block already received: piece " + std::to_string(piece_index) + " offset "
+                    + std::to_string(offset));
+      return;
+    }
+
+    it->data = data;
+    it->received = true;
+    piece.received_blocks++;
+    total_bytes_downloaded_ += data.size();
+
+    if (piece.received_blocks == piece.total_blocks) {
+      piece.state = PieceInfo::State::Complete;
+      piece_completed = true;
+    }
   }
 
-  PieceInfo &piece = pieces_[piece_index];
-
-  auto it = std::find_if(piece.blocks.begin(), piece.blocks.end(), [offset](const BlockInfo &block) {
-    return block.offset == offset;
-  });
-
-  if (it == piece.blocks.end()) {
-    Logger::error("Block not found: piece " + std::to_string(piece_index) + " offset " + std::to_string(offset));
-    return;
-  }
-
-  if (it->received) {
-    Logger::error("Block already received: piece " + std::to_string(piece_index) + " offset " + std::to_string(offset));
-    return;
-  }
-  it->data = data;
-  it->received = true;
-  piece.received_blocks++;
-  total_bytes_downloaded_ += data.size();
-
-  if (piece.received_blocks == piece.total_blocks) {
-    Logger::info("All blocks received for piece " + std::to_string(piece_index));
-    piece.state = PieceInfo::State::Complete;
+  if (piece_completed) {
     if (verify_piece(piece_index)) {
       mark_piece_complete(piece_index);
     } else {
@@ -534,4 +543,27 @@ void PieceManager::load_state(const std::string &filename)
   file.read(reinterpret_cast< char * >(&downloaded_bytes), sizeof(downloaded_bytes));
   total_bytes_downloaded_ = downloaded_bytes;
   Logger::info("State loaded from " + filename);
+}
+
+std::vector< uint8_t > PieceManager::get_piece_data(int piece_index) const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  if (piece_index < 0 || piece_index >= total_pieces_) {
+    return {};
+  }
+
+  const auto &piece = pieces_[piece_index];
+  std::vector< uint8_t > data;
+  data.reserve(piece_length_);
+
+  auto sorted_blocks = piece.blocks;
+  std::sort(sorted_blocks.begin(), sorted_blocks.end(), [](const BlockInfo &a, const BlockInfo &b) {
+    return a.offset < b.offset;
+  });
+
+  for (const auto &block : sorted_blocks) {
+    data.insert(data.end(), block.data.begin(), block.data.end());
+  }
+  return data;
 }

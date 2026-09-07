@@ -654,6 +654,16 @@ void TorrentClient::on_peer_error(int peer_id, const std::string &error)
 void TorrentClient::on_piece_completed(int piece_index)
 {
   Logger::info("Piece " + std::to_string(piece_index) + " completed!");
+
+  if (piece_manager_ && file_manager_) {
+    auto data = piece_manager_->get_piece_data(piece_index);
+    if (!data.empty()) {
+      file_manager_->write_piece(piece_index, torrent_->getPieceLength(), data);
+    } else {
+      Logger::error("Failed to get data for completed piece " + std::to_string(piece_index));
+    }
+  }
+
   save_state();
 }
 

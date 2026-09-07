@@ -14,11 +14,8 @@ static std::shared_ptr< TorrentClient > g_client = nullptr;
 void signal_handler(int)
 {
   g_stop_requested = 1;
-  if (g_client) {
-    std::cout << "\nStopping download..." << std::endl;
-    g_client->stop();
-  }
 }
+
 std::string format_size(uint64_t bytes)
 {
   const char *units[] = {"B", "KB", "MB", "GB"};

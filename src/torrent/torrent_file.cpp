@@ -224,7 +224,12 @@ bool TorrentFile::isSingleFile() const
 std::vector< TorrentFileInfo > TorrentFile::getFiles() const
 {
   std::vector< TorrentFileInfo > result;
-  if (!isMultiFile()) {
+  if (isSingleFile()) {
+    TorrentFileInfo fileInfo;
+    fileInfo.length = getLength();
+    fileInfo.path.push_back(getName());
+    fileInfo.offset = 0;
+    result.push_back(fileInfo);
     return result;
   }
   auto infoDict = getInfoDict();

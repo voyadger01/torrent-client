@@ -145,7 +145,7 @@ std::string BencodeParser::getRawInfo() const noexcept
 std::string BencodeParser::extract_raw_dictionary(size_t start_pos) const
 {
   if (start_pos >= data.length() || data[start_pos] != 'd') {
-    throw std::invalid_argument("Not a dictionary at given position\n");
+    throw std::invalid_argument("Not a dictionary at given position");
   }
   size_t depth = 1;
   size_t i = start_pos + 1;
@@ -153,29 +153,36 @@ std::string BencodeParser::extract_raw_dictionary(size_t start_pos) const
     char c = data[i];
     if (c == 'd' || c == 'l') {
       depth++;
+      i++;
     } else if (c == 'e') {
       depth--;
+      i++;
     } else if (c == 'i') {
       i++;
       while (i < data.length() && data[i] != 'e') {
         i++;
       }
+      if (i < data.length()) {
+        i++;
+      }
     } else if (std::isdigit(c)) {
       size_t len = 0;
-      while (i < data.length() && data[i] >= '0' && data[i] <= '9') {
-        len = len * 10 + data[i];
+      while (i < data.length() && std::isdigit(data[i])) {
+        len = len * 10 + (data[i] - '0');
         i++;
       }
       if (i < data.length() && data[i] == ':') {
         i++;
         i += len;
-        continue;
+      } else {
+        i++;
       }
+    } else {
+      i++;
     }
-    i++;
   }
   if (depth != 0) {
-    throw std::invalid_argument("Unbalanced brackets in dictionary\n");
+    throw std::invalid_argument("Unbalanced brackets in dictionary");
   }
   return data.substr(start_pos, i - start_pos);
 }
