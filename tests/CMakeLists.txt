@@ -14,7 +14,7 @@ target_link_libraries(run_tests
 
 target_include_directories(run_tests
   PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/../src
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include
 )
 
 target_compile_options(run_tests PRIVATE -Wall -Wextra -Wpedantic)

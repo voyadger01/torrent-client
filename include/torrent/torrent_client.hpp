@@ -72,6 +72,7 @@ private:
 
   void schedule_stats_update();
   void schedule_timeout_check();
+  void schedule_tracker_update();
   void on_stats_timer(const boost::system::error_code &error);
   void on_timeout_timer(const boost::system::error_code &error);
   void check_timeouts();
@@ -115,6 +116,7 @@ private:
   boost::asio::io_context io_context_;
   std::unique_ptr< boost::asio::steady_timer > stats_timer_;
   std::unique_ptr< boost::asio::steady_timer > timeout_timer_;
+  std::unique_ptr< boost::asio::steady_timer > tracker_timer_;
   std::unique_ptr< std::thread > io_thread_;
 
   std::string torrent_path_;

@@ -10,34 +10,20 @@ find_package(Threads REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(Boost REQUIRED COMPONENTS system filesystem)
 
-add_library(torrent_client_lib
-  src/log/logger.cpp
-  src/log/logger.hpp
-  src/bencode/parser.cpp
-  src/bencode/parser.hpp
-  src/torrent/torrent_parser.cpp
-  src/torrent/torrent_parser.hpp
-  src/torrent/torrent_file.hpp
-  src/torrent/torrent_file.cpp
-  src/torrent/torrent_client.hpp
-  src/torrent/torrent_client.cpp
-  src/tracker/tracker_client.cpp
-  src/tracker/tracker_client.hpp
-  src/tracker/tracker_manager.cpp
-  src/tracker/tracker_manager.hpp
-  src/tracker/peer_utils.cpp
-  src/tracker/peer_utils.hpp
-  src/peer_connection/peer_connection.cpp
-  src/peer_connection/peer_connection.hpp
-  src/piece_manager/piece_manager.cpp
-  src/piece_manager/piece_manager.hpp
-  src/file_manager/file_manager.cpp
-  src/file_manager/file_manager.hpp
+file(GLOB_RECURSE TORRENT_SOURCES CONFIGURE_DEPENDS
+  src/*.cpp
 )
+
+list(REMOVE_ITEM TORRENT_SOURCES
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/cli/engine.cpp
+)
+
+add_library(torrent_client_lib ${TORRENT_SOURCES})
 
 target_include_directories(torrent_client_lib
   PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
 target_link_libraries(torrent_client_lib
@@ -58,7 +44,10 @@ target_compile_options(torrent_client_lib
     -Wall -Wextra -Wpedantic
 )
 
-add_executable(${PROJECT_NAME} src/main.cpp)
+add_executable(${PROJECT_NAME}
+  src/main.cpp
+  src/cli/engine.cpp
+)
 
 target_link_libraries(${PROJECT_NAME}
   PRIVATE

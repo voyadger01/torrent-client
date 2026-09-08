@@ -1,4 +1,4 @@
-#include "peer_connection.hpp"
+#include "peer_connection/peer_connection.hpp"
 #include <string>
 #include <boost/asio/io_context.hpp>
 #include "log/logger.hpp"
@@ -103,7 +103,7 @@ void PeerConnection::send_handshake()
                                Logger::error("Handshake send failed: " + ec.message());
                                self->close_socket();
                                if (self->on_error_) {
-                                 self->on_error_(std::stoi(self->peer_id_), "");
+                                 self->on_error_(self->numeric_peer_id_, "");
                                }
                                return;
                              }
@@ -141,7 +141,7 @@ void PeerConnection::read_handshake_response()
                               if (!self->validate_handshake(self->buffer_, bytes_read)) {
                                 Logger::error("Bad handshake peer response");
                                 if (self->on_error_) {
-                                  self->on_error_(std::stoi(self->peer_id_), "");
+                                  self->on_error_(self->numeric_peer_id_, "");
                                 }
                               }
                               self->state_ = State::Ready;
@@ -206,7 +206,7 @@ void PeerConnection::read_length()
                           [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
                             if (ec) {
                               if (self->on_error_) {
-                                self->on_error_(std::stoi(self->peer_id_), "");
+                                self->on_error_(self->numeric_peer_id_, "");
                               }
                               return;
                             }
@@ -230,7 +230,7 @@ void PeerConnection::read_message_id()
                           [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
                             if (ec) {
                               if (self->on_error_) {
-                                self->on_error_(std::stoi(self->peer_id_), "");
+                                self->on_error_(self->numeric_peer_id_, "");
                               }
                               return;
                             }
@@ -245,7 +245,7 @@ void PeerConnection::read_payload()
                           [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
                             if (ec) {
                               if (self->on_error_) {
-                                self->on_error_(std::stoi(self->peer_id_), "");
+                                self->on_error_(self->numeric_peer_id_, "");
                               }
 
                               return;

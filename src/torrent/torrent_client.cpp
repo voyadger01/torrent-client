@@ -1,6 +1,6 @@
-#include "torrent_client.hpp"
+#include "torrent/torrent_client.hpp"
 #include "log/logger.hpp"
-#include "torrent_parser.hpp"
+#include "torrent/torrent_parser.hpp"
 #include "tracker/peer_utils.hpp"
 
 TorrentClient::TorrentClient(const std::string &torrent_path, const std::string &download_dir, int max_peers):
@@ -70,6 +70,10 @@ void TorrentClient::stop()
   if (timeout_timer_) {
     timeout_timer_->cancel();
     timeout_timer_.reset();
+  }
+  if (tracker_timer_) {
+    tracker_timer_->cancel();
+    tracker_timer_.reset();
   }
   for (auto &[id, peer] : peers_) {
     if (peer.connection) {
@@ -175,6 +179,7 @@ void TorrentClient::start_timers()
 {
   schedule_stats_update();
   schedule_timeout_check();
+  schedule_tracker_update();
 }
 
 void TorrentClient::load_resume_state()
@@ -196,7 +201,9 @@ void TorrentClient::load_resume_state()
 
 void TorrentClient::schedule_stats_update()
 {
-  stats_timer_ = std::make_unique< boost::asio::steady_timer >(io_context_);
+  if (!stats_timer_) {
+    stats_timer_ = std::make_unique< boost::asio::steady_timer >(io_context_);
+  }
   stats_timer_->expires_after(std::chrono::milliseconds(100));
   stats_timer_->async_wait([this](const boost::system::error_code &error) {
     on_stats_timer(error);
@@ -205,7 +212,9 @@ void TorrentClient::schedule_stats_update()
 
 void TorrentClient::schedule_timeout_check()
 {
-  timeout_timer_ = std::make_unique< boost::asio::steady_timer >(io_context_);
+  if (!timeout_timer_) {
+    timeout_timer_ = std::make_unique< boost::asio::steady_timer >(io_context_);
+  }
   timeout_timer_->expires_after(std::chrono::seconds(30));
   timeout_timer_->async_wait([this](const boost::system::error_code &error) {
     on_timeout_timer(error);
@@ -218,12 +227,7 @@ void TorrentClient::on_stats_timer(const boost::system::error_code &error)
     return;
   }
   update_stats();
-
-  stats_timer_->expires_after(std::chrono::seconds(1));
-  stats_timer_->async_wait([this](const boost::system::error_code &e) {
-    if (!e && running_)
-      update_stats();
-  });
+  schedule_stats_update();
 }
 
 void TorrentClient::on_timeout_timer(const boost::system::error_code &error)
@@ -233,11 +237,23 @@ void TorrentClient::on_timeout_timer(const boost::system::error_code &error)
   }
 
   check_timeouts();
+  schedule_timeout_check();
+}
 
-  timeout_timer_->expires_after(std::chrono::seconds(30));
-  timeout_timer_->async_wait([this](const boost::system::error_code &e) {
-    if (!e && running_)
-      check_timeouts();
+void TorrentClient::schedule_tracker_update()
+{
+  if (!tracker_timer_) {
+    tracker_timer_ = std::make_unique< boost::asio::steady_timer >(io_context_);
+  }
+  tracker_timer_->expires_after(std::chrono::seconds(30));
+  tracker_timer_->async_wait([this](const boost::system::error_code &error) {
+    if (error || !running_ || complete_) {
+      return;
+    }
+    if (static_cast< int >(peers_.size()) < max_peers_) {
+      fetch_peers();
+    }
+    schedule_tracker_update();
   });
 }
 
@@ -254,7 +270,24 @@ void TorrentClient::fetch_peers()
     auto peers = resp.peers;
     Logger::info("Got " + std::to_string(peers.size()) + " peers from tracker");
     for (const auto &peer : peers) {
-      pending_peers_.push_back(peer);
+      bool exists = false;
+      for (const auto &[id, ctx] : peers_) {
+        if (ctx.ip == peer.ip && ctx.port == peer.port) {
+          exists = true;
+          break;
+        }
+      }
+      if (!exists) {
+        for (const auto &pending : pending_peers_) {
+          if (pending.ip == peer.ip && pending.port == peer.port) {
+            exists = true;
+            break;
+          }
+        }
+      }
+      if (!exists) {
+        pending_peers_.push_back(peer);
+      }
     }
     connect_to_peers(pending_peers_);
   } catch (const std::exception &e) {
@@ -614,6 +647,7 @@ void TorrentClient::on_peer_piece(int peer_id, int piece_index, int offset, cons
   it->second.bytes_downloaded += data.size();
 
   piece_manager_->receive_block(piece_index, offset, data);
+  assign_work_to_peers();
 }
 
 void TorrentClient::on_peer_unchoke(int peer_id)

@@ -1,1 +1,1 @@
-# spbpu-student-project-02
+# torrent-client

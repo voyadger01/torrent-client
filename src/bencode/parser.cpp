@@ -1,9 +1,9 @@
-#include "parser.hpp"
+#include "bencode/parser.hpp"
 #include <cctype>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
-#include "value.hpp"
+#include "bencode/value.hpp"
 
 BencodeParser::BencodeParser():
   pos(0),
