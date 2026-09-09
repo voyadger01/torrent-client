@@ -13,54 +13,6 @@
 #include "piece_manager/block_info.hpp"
 #include "piece_manager/piece_info.hpp"
 
-void PieceManager::initialize_pieces()
-{
-  pieces_.resize(total_pieces_);
-  for (int i = 0; i < total_pieces_; i++) {
-    pieces_[i].state = PieceInfo::State::Missing;
-    pieces_[i].received_blocks = 0;
-    pieces_[i].total_blocks = 0;
-
-    initialize_blocks(i);
-  }
-}
-
-void PieceManager::initialize_blocks(int piece_index)
-{
-  if (piece_index < 0 || piece_index >= total_pieces_) {
-    return;
-  }
-  PieceInfo &piece = pieces_[piece_index];
-  piece.blocks.clear();
-
-  int piece_size = piece_length_;
-  if (piece_index == total_pieces_ - 1) {
-    piece_size = total_size_ - (total_pieces_ - 1) * piece_length_;
-  }
-
-  if (piece_size <= 0) {
-    Logger::error("Invalid piece size for piece " + std::to_string(piece_index));
-    return;
-  }
-  int total_blocks = 0;
-  for (int offset = 0; offset < piece_size; offset += block_size_) {
-    int block_len = std::min(block_size_, piece_size - offset);
-
-    BlockInfo block;
-    block.piece_index = piece_index;
-    block.offset = offset;
-    block.length = block_len;
-    block.requested = false;
-    block.received = false;
-    if (piece.state != PieceInfo::State::Complete && piece.state != PieceInfo::State::Corrupted) {
-      block.data.clear();
-    }
-    piece.blocks.push_back(block);
-    total_blocks++;
-  }
-  piece.total_blocks = total_blocks;
-}
-
 BlockInfo PieceManager::get_next_block()
 {
   if (complete_ || peers_.empty()) {
@@ -133,150 +85,27 @@ void PieceManager::receive_block(int piece_index, int offset, const std::vector<
   }
 }
 
-bool PieceManager::is_piece_complete(int piece_index) const
+std::vector< uint8_t > PieceManager::get_piece_data(int piece_index) const
 {
   std::lock_guard< std::mutex > lock(mutex_);
+
   if (piece_index < 0 || piece_index >= total_pieces_) {
-    return false;
-  }
-  return pieces_[piece_index].state == PieceInfo::State::Complete;
-}
-
-int PieceManager::total_pieces() const
-{
-  return total_pieces_;
-}
-
-int PieceManager::completed_pieces() const
-{
-  std::lock_guard< std::mutex > lock(mutex_);
-
-  int count = 0;
-  for (const auto &piece : pieces_) {
-    if (piece.state == PieceInfo::State::Complete) {
-      count++;
-    }
-  }
-  return count;
-}
-
-size_t PieceManager::completed_bytes() const
-{
-  std::lock_guard< std::mutex > lock(mutex_);
-
-  size_t bytes = 0;
-  for (int i = 0; i < static_cast< int >(pieces_.size()); ++i) {
-    const auto &piece = pieces_[i];
-    if (piece.state == PieceInfo::State::Complete) {
-      int piece_size = piece_length_;
-      if (i == total_pieces_ - 1) {
-        piece_size = total_size_ - (total_pieces_ - 1) * piece_length_;
-      }
-      bytes += piece_size;
-    }
-  }
-  return bytes;
-}
-
-double PieceManager::progress() const
-{
-  std::lock_guard< std::mutex > lock(mutex_);
-
-  if (total_pieces_ == 0) {
-    return 0.0;
+    return {};
   }
 
-  int completed = 0;
-  for (const auto &piece : pieces_) {
-    if (piece.state == PieceInfo::State::Complete) {
-      completed++;
-    }
+  const auto &piece = pieces_[piece_index];
+  std::vector< uint8_t > data;
+  data.reserve(piece_length_);
+
+  auto sorted_blocks = piece.blocks;
+  std::sort(sorted_blocks.begin(), sorted_blocks.end(), [](const BlockInfo &a, const BlockInfo &b) {
+    return a.offset < b.offset;
+  });
+
+  for (const auto &block : sorted_blocks) {
+    data.insert(data.end(), block.data.begin(), block.data.end());
   }
-
-  return (static_cast< double >(completed) / total_pieces_) * 100.0;
-}
-
-bool PieceManager::is_complete() const
-{
-  std::lock_guard< std::mutex > lock(mutex_);
-  return complete_;
-}
-
-void PieceManager::set_on_piece_completed(std::function< void(int) > callback)
-{
-  on_piece_completed_ = std::move(callback);
-}
-
-void PieceManager::set_on_piece_corrupted(std::function< void(int) > callback)
-{
-  on_piece_corrupted_ = std::move(callback);
-}
-
-void PieceManager::set_on_complete(std::function< void() > callback)
-{
-  on_complete_ = std::move(callback);
-}
-
-void PieceManager::set_on_progress(std::function< void(double) > callback)
-{
-  on_progress_ = std::move(callback);
-}
-
-void PieceManager::update_peer_bitfield(int peer_id, const std::vector< bool > &bitfield)
-{
-  std::lock_guard< std::mutex > lock(mutex_);
-
-  auto &peer = peers_[peer_id];
-  peer.bitfield = bitfield;
-  peer.active = true;
-}
-
-void PieceManager::update_peer_have(int peer_id, int piece_index)
-{
-  std::lock_guard< std::mutex > lock(mutex_);
-
-  auto &peer = peers_[peer_id];
-  if (piece_index >= static_cast< int >(peer.bitfield.size())) {
-    peer.bitfield.resize(piece_index + 1, false);
-  }
-  peer.bitfield[piece_index] = true;
-  peer.active = true;
-}
-
-void PieceManager::remove_peer(int peer_id)
-{
-  std::lock_guard< std::mutex > lock(mutex_);
-
-  auto it = peers_.find(peer_id);
-  if (it != peers_.end()) {
-    it->second.active = false;
-  }
-}
-
-std::vector< int > PieceManager::get_completed_pieces() const
-{
-  std::lock_guard< std::mutex > lock(mutex_);
-
-  std::vector< int > completed;
-  for (int i = 0; i < total_pieces_; ++i) {
-    if (pieces_[i].state == PieceInfo::State::Complete) {
-      completed.push_back(i);
-    }
-  }
-  return completed;
-}
-
-std::vector< bool > PieceManager::get_bitfield() const
-{
-  std::lock_guard< std::mutex > lock(mutex_);
-
-  std::vector< bool > bitfield(total_pieces_, false);
-  for (int i = 0; i < total_pieces_; ++i) {
-    if (pieces_[i].state == PieceInfo::State::Complete) {
-      bitfield[i] = true;
-    }
-  }
-  return bitfield;
+  return data;
 }
 
 bool PieceManager::verify_piece(int piece_index) const
@@ -387,130 +216,130 @@ void PieceManager::mark_piece_corrupted(int piece_index)
   }
 }
 
-int PieceManager::select_new_piece() const
-{
-  switch (strategy_) {
-  case SelectionStrategy::RAREST_FIRST:
-    return select_rarest_first();
-  case SelectionStrategy::SEQUENTIAL:
-    return select_sequential();
-  case SelectionStrategy::RANDOM:
-    return select_random();
-  default:
-    return select_sequential();
-  }
-}
-
-BlockInfo PieceManager::select_next_block_in_piece(int piece_index)
-{
-  if (piece_index < 0 || piece_index >= total_pieces_) {
-    return BlockInfo{-1, 0, 0, false, false, {}};
-  }
-  const auto &piece = pieces_[piece_index];
-  for (const auto &block : piece.blocks) {
-    if (!block.requested && !block.received) {
-      return block;
-    }
-  }
-  return BlockInfo{-1, 0, 0, false, false, {}};
-}
-
-int PieceManager::select_sequential() const
-{
-  for (int i = 0; i < total_pieces_; ++i) {
-    if (is_piece_downloadable(i)) {
-      return i;
-    }
-  }
-  return -1;
-}
-
-int PieceManager::select_random() const
-{
-  std::vector< int > available;
-  for (int i = 0; i < total_pieces_; ++i) {
-    if (is_piece_downloadable(i)) {
-      available.push_back(i);
-    }
-  }
-  if (available.empty()) {
-    return -1;
-  }
-  std::random_device rd;
-  std::mt19937 gen(rd());
-  std::uniform_int_distribution<> dis(0, available.size() - 1);
-  return available[dis(gen)];
-}
-
-int PieceManager::select_rarest_first() const
-{
-  std::map< int, int > rarity = count_piece_rarity();
-  int best_piece = -1;
-  int best_rarity = INT_MAX;
-
-  for (int i = 0; i < total_pieces_; ++i) {
-    if (!is_piece_downloadable(i)) {
-      continue;
-    }
-    if (rarity.find(i) == rarity.end() || rarity[i] == 0) {
-      continue;
-    }
-    if (rarity[i] < best_rarity) {
-      best_rarity = rarity[i];
-      best_piece = i;
-    }
-  }
-
-  return best_piece;
-}
-
-std::map< int, int > PieceManager::count_piece_rarity() const
-{
-  std::map< int, int > rarity;
-  for (const auto &[peer_id, peer] : peers_) {
-    if (!peer.active) {
-      continue;
-    }
-    for (size_t i = 0; i < peer.bitfield.size(); ++i) {
-      if (peer.bitfield[i]) {
-        rarity[i]++;
-      }
-    }
-  }
-  return rarity;
-}
-
-void PieceManager::set_selection_strategy(SelectionStrategy strategy)
+void PieceManager::update_peer_bitfield(int peer_id, const std::vector< bool > &bitfield)
 {
   std::lock_guard< std::mutex > lock(mutex_);
-  strategy_ = strategy;
+
+  auto &peer = peers_[peer_id];
+  peer.bitfield = bitfield;
+  peer.active = true;
 }
 
-bool PieceManager::is_piece_downloadable(int piece_index) const
+void PieceManager::update_peer_have(int peer_id, int piece_index)
 {
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  auto &peer = peers_[peer_id];
+  if (piece_index >= static_cast< int >(peer.bitfield.size())) {
+    peer.bitfield.resize(piece_index + 1, false);
+  }
+  peer.bitfield[piece_index] = true;
+  peer.active = true;
+}
+
+void PieceManager::remove_peer(int peer_id)
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  auto it = peers_.find(peer_id);
+  if (it != peers_.end()) {
+    it->second.active = false;
+  }
+}
+
+bool PieceManager::is_piece_complete(int piece_index) const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
   if (piece_index < 0 || piece_index >= total_pieces_) {
     return false;
   }
-  const auto &piece = pieces_[piece_index];
-  if (piece.state == PieceInfo::State::Complete) {
-    return false;
+  return pieces_[piece_index].state == PieceInfo::State::Complete;
+}
+
+std::vector< int > PieceManager::get_completed_pieces() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  std::vector< int > completed;
+  for (int i = 0; i < total_pieces_; ++i) {
+    if (pieces_[i].state == PieceInfo::State::Complete) {
+      completed.push_back(i);
+    }
   }
-  if (piece.state == PieceInfo::State::Downloading) {
-    return false;
+  return completed;
+}
+
+std::vector< bool > PieceManager::get_bitfield() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  std::vector< bool > bitfield(total_pieces_, false);
+  for (int i = 0; i < total_pieces_; ++i) {
+    if (pieces_[i].state == PieceInfo::State::Complete) {
+      bitfield[i] = true;
+    }
   }
-  if (piece.state == PieceInfo::State::Corrupted) {
-    return true;
+  return bitfield;
+}
+
+int PieceManager::total_pieces() const
+{
+  return total_pieces_;
+}
+
+int PieceManager::completed_pieces() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  int count = 0;
+  for (const auto &piece : pieces_) {
+    if (piece.state == PieceInfo::State::Complete) {
+      count++;
+    }
+  }
+  return count;
+}
+
+size_t PieceManager::completed_bytes() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  size_t bytes = 0;
+  for (int i = 0; i < static_cast< int >(pieces_.size()); ++i) {
+    const auto &piece = pieces_[i];
+    if (piece.state == PieceInfo::State::Complete) {
+      int piece_size = piece_length_;
+      if (i == total_pieces_ - 1) {
+        piece_size = total_size_ - (total_pieces_ - 1) * piece_length_;
+      }
+      bytes += piece_size;
+    }
+  }
+  return bytes;
+}
+
+double PieceManager::progress() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  if (total_pieces_ == 0) {
+    return 0.0;
   }
 
-  for (const auto &[peer_id, peer] : peers_) {
-    if (!peer.active) {
-      continue;
-    }
-    if (piece_index < static_cast< int >(peer.bitfield.size()) && peer.bitfield[piece_index]) {
-      return true;
+  int completed = 0;
+  for (const auto &piece : pieces_) {
+    if (piece.state == PieceInfo::State::Complete) {
+      completed++;
     }
   }
-  return false;
+
+  return (static_cast< double >(completed) / total_pieces_) * 100.0;
+}
+
+bool PieceManager::is_complete() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+  return complete_;
 }
 
 void PieceManager::save_state(const std::string &filename) const
@@ -563,25 +392,196 @@ void PieceManager::load_state(const std::string &filename)
   Logger::info("State loaded from " + filename);
 }
 
-std::vector< uint8_t > PieceManager::get_piece_data(int piece_index) const
+void PieceManager::set_on_piece_completed(std::function< void(int) > callback)
+{
+  on_piece_completed_ = std::move(callback);
+}
+
+void PieceManager::set_on_piece_corrupted(std::function< void(int) > callback)
+{
+  on_piece_corrupted_ = std::move(callback);
+}
+
+void PieceManager::set_on_complete(std::function< void() > callback)
+{
+  on_complete_ = std::move(callback);
+}
+
+void PieceManager::set_on_progress(std::function< void(double) > callback)
+{
+  on_progress_ = std::move(callback);
+}
+
+void PieceManager::set_selection_strategy(SelectionStrategy strategy)
 {
   std::lock_guard< std::mutex > lock(mutex_);
+  strategy_ = strategy;
+}
 
+void PieceManager::initialize_pieces()
+{
+  pieces_.resize(total_pieces_);
+  for (int i = 0; i < total_pieces_; i++) {
+    pieces_[i].state = PieceInfo::State::Missing;
+    pieces_[i].received_blocks = 0;
+    pieces_[i].total_blocks = 0;
+
+    initialize_blocks(i);
+  }
+}
+
+void PieceManager::initialize_blocks(int piece_index)
+{
   if (piece_index < 0 || piece_index >= total_pieces_) {
-    return {};
+    return;
+  }
+  PieceInfo &piece = pieces_[piece_index];
+  piece.blocks.clear();
+
+  int piece_size = piece_length_;
+  if (piece_index == total_pieces_ - 1) {
+    piece_size = total_size_ - (total_pieces_ - 1) * piece_length_;
   }
 
+  if (piece_size <= 0) {
+    Logger::error("Invalid piece size for piece " + std::to_string(piece_index));
+    return;
+  }
+  int total_blocks = 0;
+  for (int offset = 0; offset < piece_size; offset += block_size_) {
+    int block_len = std::min(block_size_, piece_size - offset);
+
+    BlockInfo block;
+    block.piece_index = piece_index;
+    block.offset = offset;
+    block.length = block_len;
+    block.requested = false;
+    block.received = false;
+    if (piece.state != PieceInfo::State::Complete && piece.state != PieceInfo::State::Corrupted) {
+      block.data.clear();
+    }
+    piece.blocks.push_back(block);
+    total_blocks++;
+  }
+  piece.total_blocks = total_blocks;
+}
+
+int PieceManager::select_new_piece() const
+{
+  switch (strategy_) {
+  case SelectionStrategy::RAREST_FIRST:
+    return select_rarest_first();
+  case SelectionStrategy::SEQUENTIAL:
+    return select_sequential();
+  case SelectionStrategy::RANDOM:
+    return select_random();
+  default:
+    return select_sequential();
+  }
+}
+
+int PieceManager::select_sequential() const
+{
+  for (int i = 0; i < total_pieces_; ++i) {
+    if (is_piece_downloadable(i)) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+int PieceManager::select_random() const
+{
+  std::vector< int > available;
+  for (int i = 0; i < total_pieces_; ++i) {
+    if (is_piece_downloadable(i)) {
+      available.push_back(i);
+    }
+  }
+  if (available.empty()) {
+    return -1;
+  }
+  std::random_device rd;
+  std::mt19937 gen(rd());
+  std::uniform_int_distribution<> dis(0, available.size() - 1);
+  return available[dis(gen)];
+}
+
+int PieceManager::select_rarest_first() const
+{
+  std::map< int, int > rarity = count_piece_rarity();
+  int best_piece = -1;
+  int best_rarity = INT_MAX;
+
+  for (int i = 0; i < total_pieces_; ++i) {
+    if (!is_piece_downloadable(i)) {
+      continue;
+    }
+    if (rarity.find(i) == rarity.end() || rarity[i] == 0) {
+      continue;
+    }
+    if (rarity[i] < best_rarity) {
+      best_rarity = rarity[i];
+      best_piece = i;
+    }
+  }
+
+  return best_piece;
+}
+
+BlockInfo PieceManager::select_next_block_in_piece(int piece_index)
+{
+  if (piece_index < 0 || piece_index >= total_pieces_) {
+    return BlockInfo{-1, 0, 0, false, false, {}};
+  }
   const auto &piece = pieces_[piece_index];
-  std::vector< uint8_t > data;
-  data.reserve(piece_length_);
-
-  auto sorted_blocks = piece.blocks;
-  std::sort(sorted_blocks.begin(), sorted_blocks.end(), [](const BlockInfo &a, const BlockInfo &b) {
-    return a.offset < b.offset;
-  });
-
-  for (const auto &block : sorted_blocks) {
-    data.insert(data.end(), block.data.begin(), block.data.end());
+  for (const auto &block : piece.blocks) {
+    if (!block.requested && !block.received) {
+      return block;
+    }
   }
-  return data;
+  return BlockInfo{-1, 0, 0, false, false, {}};
+}
+
+bool PieceManager::is_piece_downloadable(int piece_index) const
+{
+  if (piece_index < 0 || piece_index >= total_pieces_) {
+    return false;
+  }
+  const auto &piece = pieces_[piece_index];
+  if (piece.state == PieceInfo::State::Complete) {
+    return false;
+  }
+  if (piece.state == PieceInfo::State::Downloading) {
+    return false;
+  }
+  if (piece.state == PieceInfo::State::Corrupted) {
+    return true;
+  }
+
+  for (const auto &[peer_id, peer] : peers_) {
+    if (!peer.active) {
+      continue;
+    }
+    if (piece_index < static_cast< int >(peer.bitfield.size()) && peer.bitfield[piece_index]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::map< int, int > PieceManager::count_piece_rarity() const
+{
+  std::map< int, int > rarity;
+  for (const auto &[peer_id, peer] : peers_) {
+    if (!peer.active) {
+      continue;
+    }
+    for (size_t i = 0; i < peer.bitfield.size(); ++i) {
+      if (peer.bitfield[i]) {
+        rarity[i]++;
+      }
+    }
+  }
+  return rarity;
 }
