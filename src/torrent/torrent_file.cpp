@@ -75,6 +75,15 @@ namespace
   }
 }
 
+std::map< std::string, BencodeValue > TorrentFile::getInfoDict() const
+{
+  auto it = poles.find("info");
+  if (it == poles.end()) {
+    throw std::runtime_error("No 'info' key in torrent file");
+  }
+  return std::get< std::map< std::string, BencodeValue > >(it->second.value);
+}
+
 void TorrentFile::validate() const
 {
   if (!is_string(poles.at("announce"))) {
@@ -91,15 +100,6 @@ TorrentFile::TorrentFile(const std::map< std::string, BencodeValue > &data, cons
   rawInfoData(rawInfoData)
 {
   validate();
-}
-
-std::map< std::string, BencodeValue > TorrentFile::getInfoDict() const
-{
-  auto it = poles.find("info");
-  if (it == poles.end()) {
-    throw std::runtime_error("No 'info' key in torrent file");
-  }
-  return std::get< std::map< std::string, BencodeValue > >(it->second.value);
 }
 
 std::string TorrentFile::getAnnounce() const
@@ -303,6 +303,16 @@ std::string TorrentFileInfo::getPathString() const
   return result;
 }
 
+std::string TorrentFile::getCreationDateStr() const
+{
+  return formatTimestamp(getCreationDate());
+}
+
+std::string TorrentFile::getPieceLengthStr() const
+{
+  return from_bytes_to_other(getPieceLength());
+}
+
 std::string TorrentFile::getInfoHash() const
 {
   return getInfoHashHex();
@@ -317,7 +327,6 @@ std::string TorrentFile::getInfoHashHex() const
   }
   return ss.str();
 }
-
 std::vector< unsigned char > TorrentFile::getInfoHashBytes() const
 {
   const std::string info = rawInfoData;
@@ -325,15 +334,11 @@ std::vector< unsigned char > TorrentFile::getInfoHashBytes() const
   SHA1(reinterpret_cast< const unsigned char * >(info.c_str()), info.size(), hash.data());
   return hash;
 }
-
-std::string TorrentFile::getPieceLengthStr() const
-{
-  return from_bytes_to_other(getPieceLength());
-}
 std::string TorrentFile::getSizeStr() const
 {
   return from_bytes_to_other(getSize());
 }
+
 int64_t TorrentFile::getSize() const
 {
   if (isSingleFile()) {
@@ -345,11 +350,6 @@ int64_t TorrentFile::getSize() const
     size += file.length;
   });
   return size;
-}
-
-std::string TorrentFile::getCreationDateStr() const
-{
-  return formatTimestamp(getCreationDate());
 }
 
 std::string TorrentFileInfo::getFileSize() const

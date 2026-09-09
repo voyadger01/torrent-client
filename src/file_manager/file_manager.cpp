@@ -34,6 +34,140 @@ FileManager::~FileManager()
   close_all_files();
 }
 
+void FileManager::write_piece(int piece_index, int piece_length, const std::vector< uint8_t > &data)
+{
+  if (data.empty()) {
+    Logger::warn("Empty data for piece " + std::to_string(piece_index));
+    return;
+  }
+  uint64_t offset = static_cast< uint64_t >(piece_index) * piece_length;
+  write_data(offset, data);
+  std::lock_guard< std::mutex > lock(mutex_);
+  downloaded_bytes_ += data.size();
+}
+
+void FileManager::write_data(uint64_t offset, const std::vector< uint8_t > &data)
+{
+  if (data.empty())
+    return;
+  std::lock_guard< std::mutex > lock(mutex_);
+  if (offset + data.size() > total_size_) {
+    Logger::error("Write data out of bounds: offset=" + std::to_string(offset) + ", size=" + std::to_string(data.size())
+                  + ", total=" + std::to_string(total_size_));
+    return;
+  }
+  const TorrentFileInfo *file_info = find_file_by_offset(offset);
+  if (!file_info) {
+    Logger::error("No file found for offset " + std::to_string(offset));
+    return;
+  }
+  uint64_t file_offset = offset - file_info->offset;
+  std::string full_path = build_full_path(file_info->getPathString());
+  auto &file_stream = get_file_stream(full_path);
+  file_stream.seekp(static_cast< std::streamoff >(file_offset), std::ios::beg);
+  if (!file_stream) {
+    Logger::error("Failed to seek in file: " + full_path);
+    return;
+  }
+
+  file_stream.write(reinterpret_cast< const char * >(data.data()), data.size());
+  if (!file_stream) {
+    Logger::error("Failed to write to file: " + full_path);
+    return;
+  }
+  file_stream.flush();
+
+  Logger::debug("Wrote " + std::to_string(data.size()) + " bytes at offset " + std::to_string(offset)
+                + " (file: " + file_info->getPathString() + ")");
+}
+
+bool FileManager::exists() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  for (const auto &file_info : files_) {
+    std::string full_path = build_full_path(file_info.getPathString());
+    if (!std::filesystem::exists(full_path)) {
+      return false;
+    }
+
+    auto file_size = std::filesystem::file_size(full_path);
+    if (file_size < static_cast< uint64_t >(file_info.length)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+uint64_t FileManager::get_downloaded_size() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+
+  if (!initialized_) {
+    return 0;
+  }
+  if (downloaded_bytes_ > 0) {
+    return downloaded_bytes_;
+  }
+  uint64_t total = 0;
+  for (const auto &file_info : files_) {
+    std::string full_path = build_full_path(file_info.getPathString());
+    if (std::filesystem::exists(full_path)) {
+      auto file_size = std::filesystem::file_size(full_path);
+      total += file_size;
+    }
+  }
+  return total;
+}
+
+bool FileManager::is_piece_written(int piece_index, int piece_length) const
+{
+  uint64_t offset = static_cast< uint64_t >(piece_index) * piece_length;
+  uint64_t piece_size = piece_length;
+  if (offset + piece_size > total_size_) {
+    piece_size = total_size_ - offset;
+  }
+
+  const TorrentFileInfo *file_info = find_file_by_offset(offset);
+  if (!file_info) {
+    return false;
+  }
+  std::string full_path = build_full_path(file_info->getPathString());
+  if (!std::filesystem::exists(full_path)) {
+    return false;
+  }
+  auto file_size = std::filesystem::file_size(full_path);
+  uint64_t file_offset = offset - file_info->offset;
+  return file_size >= file_offset + piece_size;
+}
+
+std::vector< TorrentFileInfo > FileManager::get_files() const
+{
+  std::lock_guard< std::mutex > lock(mutex_);
+  return files_;
+}
+
+uint64_t FileManager::get_total_size() const
+{
+  return total_size_;
+}
+
+std::string FileManager::get_download_directory() const
+{
+  return download_dir_;
+}
+
+void FileManager::create_directories()
+{
+  for (const auto &file_info : files_) {
+    std::string full_path = build_full_path(file_info.getPathString());
+    std::filesystem::path path_obj(full_path);
+
+    if (path_obj.has_parent_path()) {
+      std::filesystem::create_directories(path_obj.parent_path());
+    }
+  }
+}
 void FileManager::initialize_files()
 {
   std::lock_guard< std::mutex > lock(mutex_);
@@ -138,140 +272,6 @@ std::string FileManager::build_full_path(const std::string &relative_path) const
 {
   std::filesystem::path result = std::filesystem::path(download_dir_) / relative_path;
   return result.string();
-}
-
-void FileManager::create_directories()
-{
-  for (const auto &file_info : files_) {
-    std::string full_path = build_full_path(file_info.getPathString());
-    std::filesystem::path path_obj(full_path);
-
-    if (path_obj.has_parent_path()) {
-      std::filesystem::create_directories(path_obj.parent_path());
-    }
-  }
-}
-std::vector< TorrentFileInfo > FileManager::get_files() const
-{
-  std::lock_guard< std::mutex > lock(mutex_);
-  return files_;
-}
-
-uint64_t FileManager::get_total_size() const
-{
-  return total_size_;
-}
-
-std::string FileManager::get_download_directory() const
-{
-  return download_dir_;
-}
-
-bool FileManager::exists() const
-{
-  std::lock_guard< std::mutex > lock(mutex_);
-
-  for (const auto &file_info : files_) {
-    std::string full_path = build_full_path(file_info.getPathString());
-    if (!std::filesystem::exists(full_path)) {
-      return false;
-    }
-
-    auto file_size = std::filesystem::file_size(full_path);
-    if (file_size < static_cast< uint64_t >(file_info.length)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-uint64_t FileManager::get_downloaded_size() const
-{
-  std::lock_guard< std::mutex > lock(mutex_);
-
-  if (!initialized_) {
-    return 0;
-  }
-  if (downloaded_bytes_ > 0) {
-    return downloaded_bytes_;
-  }
-  uint64_t total = 0;
-  for (const auto &file_info : files_) {
-    std::string full_path = build_full_path(file_info.getPathString());
-    if (std::filesystem::exists(full_path)) {
-      auto file_size = std::filesystem::file_size(full_path);
-      total += file_size;
-    }
-  }
-  return total;
-}
-
-void FileManager::write_piece(int piece_index, int piece_length, const std::vector< uint8_t > &data)
-{
-  if (data.empty()) {
-    Logger::warn("Empty data for piece " + std::to_string(piece_index));
-    return;
-  }
-  uint64_t offset = static_cast< uint64_t >(piece_index) * piece_length;
-  write_data(offset, data);
-  std::lock_guard< std::mutex > lock(mutex_);
-  downloaded_bytes_ += data.size();
-}
-
-void FileManager::write_data(uint64_t offset, const std::vector< uint8_t > &data)
-{
-  if (data.empty())
-    return;
-  std::lock_guard< std::mutex > lock(mutex_);
-  if (offset + data.size() > total_size_) {
-    Logger::error("Write data out of bounds: offset=" + std::to_string(offset) + ", size=" + std::to_string(data.size())
-                  + ", total=" + std::to_string(total_size_));
-    return;
-  }
-  const TorrentFileInfo *file_info = find_file_by_offset(offset);
-  if (!file_info) {
-    Logger::error("No file found for offset " + std::to_string(offset));
-    return;
-  }
-  uint64_t file_offset = offset - file_info->offset;
-  std::string full_path = build_full_path(file_info->getPathString());
-  auto &file_stream = get_file_stream(full_path);
-  file_stream.seekp(static_cast< std::streamoff >(file_offset), std::ios::beg);
-  if (!file_stream) {
-    Logger::error("Failed to seek in file: " + full_path);
-    return;
-  }
-
-  file_stream.write(reinterpret_cast< const char * >(data.data()), data.size());
-  if (!file_stream) {
-    Logger::error("Failed to write to file: " + full_path);
-    return;
-  }
-  file_stream.flush();
-
-  Logger::debug("Wrote " + std::to_string(data.size()) + " bytes at offset " + std::to_string(offset)
-                + " (file: " + file_info->getPathString() + ")");
-}
-
-bool FileManager::is_piece_written(int piece_index, int piece_length) const
-{
-  uint64_t offset = static_cast< uint64_t >(piece_index) * piece_length;
-  uint64_t piece_size = piece_length;
-  if (offset + piece_size > total_size_) {
-    piece_size = total_size_ - offset;
-  }
-
-  const TorrentFileInfo *file_info = find_file_by_offset(offset);
-  if (!file_info) {
-    return false;
-  }
-  std::string full_path = build_full_path(file_info->getPathString());
-  if (!std::filesystem::exists(full_path)) {
-    return false;
-  }
-  auto file_size = std::filesystem::file_size(full_path);
-  uint64_t file_offset = offset - file_info->offset;
-  return file_size >= file_offset + piece_size;
 }
 
 const TorrentFileInfo *FileManager::find_file_by_offset(uint64_t offset) const

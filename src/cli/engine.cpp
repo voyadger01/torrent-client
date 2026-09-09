@@ -71,6 +71,46 @@ void print_usage(const char *name)
 }
 }
 
+int CliEngine::run(int argc, char **argv)
+{
+  if (argc < 3) {
+    print_usage(argv[0]);
+    return 1;
+  }
+
+  const std::string command = argv[1];
+  if (command == "info" && argc == 3) {
+    return command_info(argv[2]);
+  }
+  if (command == "files" && argc == 3) {
+    return command_files(argv[2]);
+  }
+  if (command == "validate" && argc == 3) {
+    return command_validate(argv[2]);
+  }
+  if (command == "download") {
+    std::string download_dir = "./downloads";
+    int max_peers = 20;
+    for (int i = 3; i < argc; ++i) {
+      std::string arg = argv[i];
+      if ((arg == "-d" || arg == "--download-dir") && i + 1 < argc) {
+        download_dir = argv[++i];
+      } else if ((arg == "-m" || arg == "--max-peers") && i + 1 < argc) {
+        max_peers = std::stoi(argv[++i]);
+      } else if (i == 2 && argc > 2) {
+        continue;
+      } else {
+        print_usage(argv[0]);
+        return 1;
+      }
+    }
+    return command_download(argv[2], download_dir.c_str(), max_peers);
+  }
+
+  print_usage(argv[0]);
+  return 1;
+}
+
 int CliEngine::command_info(const char *path) const
 {
   try {
@@ -146,44 +186,4 @@ int CliEngine::command_download(const char *path, const char *download_dir, int 
   client.reset();
   stop_requested = 0;
   return 0;
-}
-
-int CliEngine::run(int argc, char **argv)
-{
-  if (argc < 3) {
-    print_usage(argv[0]);
-    return 1;
-  }
-
-  const std::string command = argv[1];
-  if (command == "info" && argc == 3) {
-    return command_info(argv[2]);
-  }
-  if (command == "files" && argc == 3) {
-    return command_files(argv[2]);
-  }
-  if (command == "validate" && argc == 3) {
-    return command_validate(argv[2]);
-  }
-  if (command == "download") {
-    std::string download_dir = "./downloads";
-    int max_peers = 20;
-    for (int i = 3; i < argc; ++i) {
-      std::string arg = argv[i];
-      if ((arg == "-d" || arg == "--download-dir") && i + 1 < argc) {
-        download_dir = argv[++i];
-      } else if ((arg == "-m" || arg == "--max-peers") && i + 1 < argc) {
-        max_peers = std::stoi(argv[++i]);
-      } else if (i == 2 && argc > 2) {
-        continue;
-      } else {
-        print_usage(argv[0]);
-        return 1;
-      }
-    }
-    return command_download(argv[2], download_dir.c_str(), max_peers);
-  }
-
-  print_usage(argv[0]);
-  return 1;
 }

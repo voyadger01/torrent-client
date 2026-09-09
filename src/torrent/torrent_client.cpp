@@ -199,64 +199,6 @@ void TorrentClient::load_resume_state()
   }
 }
 
-void TorrentClient::schedule_stats_update()
-{
-  if (!stats_timer_) {
-    stats_timer_ = std::make_unique< boost::asio::steady_timer >(io_context_);
-  }
-  stats_timer_->expires_after(std::chrono::milliseconds(100));
-  stats_timer_->async_wait([this](const boost::system::error_code &error) {
-    on_stats_timer(error);
-  });
-}
-
-void TorrentClient::schedule_timeout_check()
-{
-  if (!timeout_timer_) {
-    timeout_timer_ = std::make_unique< boost::asio::steady_timer >(io_context_);
-  }
-  timeout_timer_->expires_after(std::chrono::seconds(30));
-  timeout_timer_->async_wait([this](const boost::system::error_code &error) {
-    on_timeout_timer(error);
-  });
-}
-
-void TorrentClient::on_stats_timer(const boost::system::error_code &error)
-{
-  if (error || !running_) {
-    return;
-  }
-  update_stats();
-  schedule_stats_update();
-}
-
-void TorrentClient::on_timeout_timer(const boost::system::error_code &error)
-{
-  if (error || !running_) {
-    return;
-  }
-
-  check_timeouts();
-  schedule_timeout_check();
-}
-
-void TorrentClient::schedule_tracker_update()
-{
-  if (!tracker_timer_) {
-    tracker_timer_ = std::make_unique< boost::asio::steady_timer >(io_context_);
-  }
-  tracker_timer_->expires_after(std::chrono::seconds(30));
-  tracker_timer_->async_wait([this](const boost::system::error_code &error) {
-    if (error || !running_ || complete_) {
-      return;
-    }
-    if (static_cast< int >(peers_.size()) < max_peers_) {
-      fetch_peers();
-    }
-    schedule_tracker_update();
-  });
-}
-
 void TorrentClient::fetch_peers()
 {
   if (!tracker_) {
@@ -394,6 +336,85 @@ void TorrentClient::remove_peer(int peer_id)
   }
 }
 
+void TorrentClient::schedule_stats_update()
+{
+  if (!stats_timer_) {
+    stats_timer_ = std::make_unique< boost::asio::steady_timer >(io_context_);
+  }
+  stats_timer_->expires_after(std::chrono::milliseconds(100));
+  stats_timer_->async_wait([this](const boost::system::error_code &error) {
+    on_stats_timer(error);
+  });
+}
+
+void TorrentClient::schedule_timeout_check()
+{
+  if (!timeout_timer_) {
+    timeout_timer_ = std::make_unique< boost::asio::steady_timer >(io_context_);
+  }
+  timeout_timer_->expires_after(std::chrono::seconds(30));
+  timeout_timer_->async_wait([this](const boost::system::error_code &error) {
+    on_timeout_timer(error);
+  });
+}
+
+void TorrentClient::schedule_tracker_update()
+{
+  if (!tracker_timer_) {
+    tracker_timer_ = std::make_unique< boost::asio::steady_timer >(io_context_);
+  }
+  tracker_timer_->expires_after(std::chrono::seconds(30));
+  tracker_timer_->async_wait([this](const boost::system::error_code &error) {
+    if (error || !running_ || complete_) {
+      return;
+    }
+    if (static_cast< int >(peers_.size()) < max_peers_) {
+      fetch_peers();
+    }
+    schedule_tracker_update();
+  });
+}
+
+void TorrentClient::on_stats_timer(const boost::system::error_code &error)
+{
+  if (error || !running_) {
+    return;
+  }
+  update_stats();
+  schedule_stats_update();
+}
+
+void TorrentClient::on_timeout_timer(const boost::system::error_code &error)
+{
+  if (error || !running_) {
+    return;
+  }
+
+  check_timeouts();
+  schedule_timeout_check();
+}
+
+void TorrentClient::check_timeouts()
+{
+  auto now = std::chrono::steady_clock::now();
+
+  for (auto it = peers_.begin(); it != peers_.end();) {
+    auto &[id, ctx] = *it;
+    if (ctx.connected) {
+      auto idle = std::chrono::duration_cast< std::chrono::seconds >(now - ctx.last_activity).count();
+      if (idle > 120) {
+        Logger::warn("Peer " + std::to_string(id) + " timed out, disconnecting");
+        ctx.connection->stop();
+        it = peers_.erase(it);
+        continue;
+      }
+    }
+    ++it;
+  }
+
+  refill_peers_if_needed();
+}
+
 void TorrentClient::assign_work_to_peers()
 {
   if (paused_ || complete_) {
@@ -519,20 +540,6 @@ void TorrentClient::calculate_eta()
   }
 }
 
-std::string TorrentClient::format_eta(int64_t seconds) const
-{
-  int hours = seconds / 3600;
-  int minutes = (seconds % 3600) / 60;
-  int secs = seconds % 60;
-
-  std::ostringstream oss;
-  if (hours > 0) {
-    oss << std::setw(2) << std::setfill('0') << hours << ":";
-  }
-  oss << std::setw(2) << std::setfill('0') << minutes << ":" << std::setw(2) << std::setfill('0') << secs;
-  return oss.str();
-}
-
 void TorrentClient::notify_progress()
 {
   if (on_progress_) {
@@ -547,27 +554,6 @@ void TorrentClient::save_state_periodically()
     save_state();
     last_save_time_ = now;
   }
-}
-
-void TorrentClient::check_timeouts()
-{
-  auto now = std::chrono::steady_clock::now();
-
-  for (auto it = peers_.begin(); it != peers_.end();) {
-    auto &[id, ctx] = *it;
-    if (ctx.connected) {
-      auto idle = std::chrono::duration_cast< std::chrono::seconds >(now - ctx.last_activity).count();
-      if (idle > 120) {
-        Logger::warn("Peer " + std::to_string(id) + " timed out, disconnecting");
-        ctx.connection->stop();
-        it = peers_.erase(it);
-        continue;
-      }
-    }
-    ++it;
-  }
-
-  refill_peers_if_needed();
 }
 
 void TorrentClient::save_state()
@@ -725,4 +711,18 @@ void TorrentClient::on_download_complete()
   if (on_complete_) {
     on_complete_();
   }
+}
+
+std::string TorrentClient::format_eta(int64_t seconds) const
+{
+  int hours = seconds / 3600;
+  int minutes = (seconds % 3600) / 60;
+  int secs = seconds % 60;
+
+  std::ostringstream oss;
+  if (hours > 0) {
+    oss << std::setw(2) << std::setfill('0') << hours << ":";
+  }
+  oss << std::setw(2) << std::setfill('0') << minutes << ":" << std::setw(2) << std::setfill('0') << secs;
+  return oss.str();
 }

@@ -9,25 +9,9 @@
 
 Logger::Logger() : initialized_(false) {}
 
-std::shared_ptr<spdlog::logger> Logger::get() {
-  if (!initialized_) {
-    init();
-  }
-  return logger_;
-}
-
 Logger &Logger::getInstance() {
   static Logger instance;
   return instance;
-}
-
-void Logger::info(const std::string &msg) { getInstance().get()->info(msg); }
-void Logger::warn(const std::string &msg) { getInstance().get()->warn(msg); }
-void Logger::debug(const std::string &msg) {
-  getInstance().get()->debug(msg);
-}
-void Logger::error(const std::string &msg) {
-  getInstance().get()->error(msg);
 }
 
 void Logger::init(LOG_DESTINATION dest, const std::string &filename, const std::string &log_dir) {
@@ -70,3 +54,19 @@ void Logger::init(LOG_DESTINATION dest, const std::string &filename, const std::
   initialized_ = true;
   logger_->info("{} initialized",filename);
 }
+
+std::shared_ptr<spdlog::logger> Logger::get() {
+  if (!initialized_) {
+    init();
+  }
+  return logger_;
+}
+void Logger::info(const std::string &msg) { getInstance().get()->info(msg); }
+void Logger::error(const std::string &msg) {
+  getInstance().get()->error(msg);
+}
+void Logger::debug(const std::string &msg) {
+  getInstance().get()->debug(msg);
+}
+
+void Logger::warn(const std::string &msg) { getInstance().get()->warn(msg); }
