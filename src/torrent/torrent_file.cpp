@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #include <openssl/sha.h>
+#include "bencode/value.hpp"
 
 namespace
 {
@@ -89,10 +90,26 @@ void TorrentFile::validate() const
   if (!is_string(poles.at("announce"))) {
     throw std::runtime_error("Announce must be string\n");
   }
-  if (!is_dict(poles.at("info"))) {
+  const auto &info = poles.at("info");
+  if (!is_dict(info)) {
     throw std::runtime_error("Info must be dictionary\n");
   }
-  // доделать валидацию и перенести в парсер
+  const auto &info_dict = std::get< std::map< std::string, BencodeValue > >(info.value);
+  if (!is_string(info_dict.at("name"))) {
+    throw std::runtime_error("Name must be string\n");  
+  } 
+  if (!is_integer(info_dict.at("piece length"))) {
+    throw std::runtime_error("Piece length must be integer\n");  
+  }
+  if (!is_string(info_dict.at("pieces"))) {
+    throw std::runtime_error("Pieces must be string\n");  
+  }
+  if (isSingleFile()) {
+    if (!is_integer(info_dict.at("length"))) {
+      throw std::runtime_error("Length must be integer\n");  
+    }    
+  }
+
 }
 
 TorrentFile::TorrentFile(const std::map< std::string, BencodeValue > &data, const std::string &rawInfoData):
