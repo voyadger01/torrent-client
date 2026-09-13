@@ -35,7 +35,6 @@ target_link_libraries(torrent_client_lib
     spdlog::spdlog
     Threads::Threads
     OpenSSL::Crypto
-    httplib::httplib
     ${Boost_LIBRARIES}
     ${HTTPLIB_LIBRARY}
 )
