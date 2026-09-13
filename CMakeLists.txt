@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.15)
+cmake_minimum_required(VERSION 3.30)
 project(torrent-client)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(spdlog REQUIRED)
 find_package(Threads REQUIRED)
 find_package(OpenSSL REQUIRED)
-find_package(Boost REQUIRED COMPONENTS system filesystem)
+find_package(Boost REQUIRED COMPONENTS filesystem)
 
 file(GLOB_RECURSE TORRENT_SOURCES CONFIGURE_DEPENDS
   src/*.cpp
@@ -32,11 +32,6 @@ target_link_libraries(torrent_client_lib
     Threads::Threads
     OpenSSL::Crypto
     ${Boost_LIBRARIES}
-)
-
-target_compile_definitions(torrent_client_lib
-  PUBLIC
-    SPDLOG_COMPILED_LIB
 )
 
 target_compile_options(torrent_client_lib

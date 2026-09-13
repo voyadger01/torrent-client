@@ -1,7 +1,8 @@
 #include "log/logger.hpp"
 #include <filesystem>
 #include <vector>
-#include <spdlog/sinks/rotating_file_sink-inl.h>
+#include <spdlog/details/os.h>
+#include <spdlog/sinks/rotating_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks-inl.h>
 #include <spdlog/spdlog-inl.h>
 

@@ -10,7 +10,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
-#include "tracker/utils.hpp"
+#include "tracker/peer_utils.hpp"
 
 namespace torrent_client::tracker
 {
