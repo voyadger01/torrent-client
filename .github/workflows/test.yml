@@ -20,7 +20,7 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y \
-          libzstd-dev \
+          libcpp-httplib-dev \
           libboost-test-dev \
           libboost-filesystem-dev \
           libboost-system-dev \
