@@ -17,16 +17,6 @@ file(GLOB_RECURSE TORRENT_SOURCES CONFIGURE_DEPENDS
   src/*.cpp
 )
 
-include(FetchContent)
-
-FetchContent_Declare(
-  httplib
-  GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
-  GIT_TAG v0.26.0
-)
-
-FetchContent_MakeAvailable(httplib)
-
 list(REMOVE_ITEM TORRENT_SOURCES
   ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/cli/engine.cpp
