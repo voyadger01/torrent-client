@@ -7,10 +7,14 @@
 #include <variant>
 #include <vector>
 
-struct BencodeValue
+namespace torrent_client::bencode
 {
-  std::variant< int64_t, std::string, std::vector< BencodeValue >, std::map< std::string, BencodeValue > >
-      value; // заменить на typedef
-};
 
+  struct Value
+  {
+    std::variant< int64_t, std::string, std::vector< Value >, std::map< std::string, Value > >
+        value; // заменить на typedef
+  };
+
+}
 #endif

@@ -4,10 +4,14 @@
 #include <cstdint>
 #include <string>
 
-struct Peer
+namespace torrent_client::tracker
 {
-  std::string ip;
-  uint16_t port;
-};
 
+  struct Peer
+  {
+    std::string ip;
+    uint16_t port;
+  };
+
+}
 #endif

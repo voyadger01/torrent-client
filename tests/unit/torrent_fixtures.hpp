@@ -14,12 +14,12 @@ class TorrentFixtureHelper
 public:
   static std::string getFixturePath(const std::string &filename)
   {
-    std::vector<fs::path> search_paths = {
-  fs::current_path() / "fixtures" / "torrents" / filename,
-  fs::current_path() / ".." / "fixtures" / "torrents" / filename,
-  fs::path(__FILE__).parent_path() / ".." / "fixtures" / "torrents" / filename,
+    std::vector< fs::path > search_paths = {
+        fs::current_path() / "fixtures" / "torrents" / filename,
+        fs::current_path() / ".." / "fixtures" / "torrents" / filename,
+        fs::path(__FILE__).parent_path() / ".." / "fixtures" / "torrents" / filename,
     };
-        
+
     for (const auto &path : search_paths) {
       if (fs::exists(path)) {
         return path.string();

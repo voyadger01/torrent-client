@@ -3,10 +3,14 @@
 
 #include <string>
 
-namespace peer_utils
+namespace torrent_client::tracker
 {
-  std::string encode_url(const std::string &);
-  std::string generate_peer_id();
-}
 
+  namespace utils
+  {
+    std::string encode_url(const std::string &);
+    std::string generate_peer_id();
+  }
+
+}
 #endif

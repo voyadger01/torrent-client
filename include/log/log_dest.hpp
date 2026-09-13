@@ -1,11 +1,10 @@
 #ifndef LOG_DEST_HPP
 #define LOG_DEST_HPP
 
-enum class LOG_DESTINATION
+namespace torrent_client::log
 {
-  FILE,
-  CONSOLE,
-  BOTH
-};
 
+  enum class Destination { FILE, CONSOLE, BOTH };
+
+}
 #endif

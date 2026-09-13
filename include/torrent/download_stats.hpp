@@ -4,17 +4,21 @@
 #include <cstdint>
 #include <string>
 
-struct DownloadStats
+namespace torrent_client::torrent
 {
-  double progress;
-  uint64_t downloaded_bytes;
-  uint64_t total_bytes;
-  int completed_pieces;
-  int total_pieces;
-  int connected_peers;
-  int total_peers;
-  double download_speed;
-  std::string eta;
-};
 
+  struct Stats
+  {
+    double progress;
+    uint64_t downloaded_bytes;
+    uint64_t total_bytes;
+    int completed_pieces;
+    int total_pieces;
+    int connected_peers;
+    int total_peers;
+    double download_speed;
+    std::string eta;
+  };
+
+}
 #endif

@@ -2,5 +2,5 @@
 
 int main(int argc, char **argv)
 {
-  return CliEngine().run(argc, argv);
+  return torrent_client::cli::Engine().run(argc, argv);
 }

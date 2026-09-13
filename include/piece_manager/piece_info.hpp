@@ -4,13 +4,17 @@
 #include <vector>
 #include "block_info.hpp"
 
-struct PieceInfo
+namespace torrent_client::piece
 {
-  enum class State { Missing, Downloading, Complete, Corrupted };
-  State state;
-  std::vector< BlockInfo > blocks;
-  int total_blocks;
-  int received_blocks;
-};
 
+  struct PieceInfo
+  {
+    enum class State { Missing, Downloading, Complete, Corrupted };
+    State state;
+    std::vector< BlockInfo > blocks;
+    int total_blocks;
+    int received_blocks;
+  };
+
+}
 #endif

@@ -2,6 +2,8 @@
 #include "torrent/torrent_parser.hpp"
 #include "torrent_fixtures.hpp"
 
+using torrent_client::torrent::Parser;
+
 BOOST_AUTO_TEST_SUITE(torrentTest)
 
 std::string validSingleFileBencode = "d8:announce22:http://bt.t-ru.org/ann"
@@ -17,7 +19,7 @@ std::string validSingleFileBencode = "d8:announce22:http://bt.t-ru.org/ann"
 
 BOOST_AUTO_TEST_CASE(ParseValidSingleFileTorrent)
 {
-  TorrentParser parser;
+  Parser parser;
   auto result = parser.parse(validSingleFileBencode);
 
   BOOST_CHECK_EQUAL(result.getName(), "Meyers S. - Effective C++, 3rd ed. - 2005.pdf");
@@ -28,29 +30,29 @@ BOOST_AUTO_TEST_CASE(ParseValidSingleFileTorrent)
 
 BOOST_AUTO_TEST_CASE(ConstructFromEmptyDataThrows)
 {
-  TorrentParser parser;
+  Parser parser;
   BOOST_CHECK_THROW(parser.parse(""), std::runtime_error);
 }
 
 BOOST_AUTO_TEST_CASE(ConstructFromInvalidBencodeThrows)
 {
-  TorrentParser parser;
+  Parser parser;
   BOOST_CHECK_THROW(parser.parse("d8:announce22:http://tracker.com"), std::runtime_error);
 }
 
 BOOST_AUTO_TEST_CASE(ConstructFromMissingInfoThrows)
 {
-  TorrentParser parser;
+  Parser parser;
   std::string noInfo = "d8:announce22:http://tracker.come";
   BOOST_CHECK_THROW(parser.parse(noInfo), std::runtime_error);
 }
 
 BOOST_AUTO_TEST_CASE(ParseSingleFileFromFixture)
 {
-  TorrentParser parser;
+  Parser parser;
   auto bencode_data = TorrentFixtureHelper::loadFixture("single_file.torrent");
   auto result = parser.parse(bencode_data);
-  
+
   BOOST_CHECK_EQUAL(result.getName(), "testfile.bin");
   BOOST_CHECK_EQUAL(result.getLength(), 1048576);
   BOOST_CHECK_EQUAL(result.getPieceLength(), 16384);
@@ -65,7 +67,7 @@ BOOST_AUTO_TEST_CASE(ParseSingleFileFromFixture)
 
 BOOST_AUTO_TEST_CASE(ParseMultiFileFromFixture)
 {
-  TorrentParser parser;
+  Parser parser;
   auto bencode_data = TorrentFixtureHelper::loadFixture("multi_file.torrent");
   auto result = parser.parse(bencode_data);
 
@@ -79,46 +81,54 @@ BOOST_AUTO_TEST_CASE(ParseMultiFileFromFixture)
 
   auto files = result.getFiles();
   BOOST_CHECK_EQUAL(files[0].length, 1024);
-  BOOST_CHECK(files[0].path == std::vector<std::string>({"folder", "subdir", "file.txt"}));
+  BOOST_CHECK(files[0].path == std::vector< std::string >({"folder", "subdir", "file.txt"}));
   BOOST_CHECK_EQUAL(files[1].length, 2048);
-  BOOST_CHECK(files[1].path == std::vector<std::string>({"folder", "subdir", "deepdir", "data.bin"}));
+  BOOST_CHECK(files[1].path == std::vector< std::string >({"folder", "subdir", "deepdir", "data.bin"}));
   BOOST_CHECK_EQUAL(files[2].length, 4096);
-  BOOST_CHECK(files[2].path == std::vector<std::string>({"folder", "another", "info.csv"}));
+  BOOST_CHECK(files[2].path == std::vector< std::string >({"folder", "another", "info.csv"}));
 }
 
 BOOST_AUTO_TEST_CASE(ConstructFromMissingPiecesThrows)
 {
-  TorrentParser parser;
+  Parser parser;
   std::string missingPieces = "d8:announce22:http://tracker.com4:infod6:lengthi123e4:name4:testee";
   BOOST_CHECK_THROW(parser.parse(missingPieces), std::runtime_error);
 }
 
 BOOST_AUTO_TEST_CASE(ConstructFromInvalidPiecesLengthThrows)
 {
-  TorrentParser parser;
-  std::string invalidPieces = "d8:announce22:http://tracker.com4:infod6:lengthi123e4:name4:test12:piece lengthi16384e6:pieces15:abcdefghijklmnoee";
+  Parser parser;
+  std::string invalidPieces = "d8:announce22:http://tracker.com4:infod6:lengthi123e4:name4:test12:piece "
+                              "lengthi16384e6:pieces15:abcdefghijklmnoee";
   BOOST_CHECK_THROW(parser.parse(invalidPieces), std::runtime_error);
 }
 
 BOOST_AUTO_TEST_CASE(ConstructFromBothLengthAndFilesThrows)
 {
-  TorrentParser parser;
-  std::string both = "d8:announce22:http://tracker.com4:infod6:lengthi123e5:filesld6:lengthi10e4:pathl5:a.txteee4:name4:test12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee";
+  Parser parser;
+  std::string both =
+      "d8:announce22:http://tracker.com4:infod6:lengthi123e5:filesld6:lengthi10e4:pathl5:a.txteee4:name4:test12:piece "
+      "lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee";
   BOOST_CHECK_THROW(parser.parse(both), std::runtime_error);
 }
 
 BOOST_AUTO_TEST_CASE(ConstructFromInvalidAnnounceTypeThrows)
 {
-  TorrentParser parser;
-  std::string invalidAnnounce = "d8:announcei123e4:infod6:lengthi123e4:name4:test12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee";
+  Parser parser;
+  std::string invalidAnnounce =
+      "d8:announcei123e4:infod6:lengthi123e4:name4:test12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee";
   BOOST_CHECK_THROW(parser.parse(invalidAnnounce), std::runtime_error);
 }
 
 BOOST_AUTO_TEST_CASE(ConstructFromMalformedBencodeThrows)
 {
-  TorrentParser parser;
-  BOOST_CHECK_THROW(parser.parse("d8:announce22:http://tracker.com4:infod6:lengthi123e4:name4:test12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaa"), std::runtime_error);
-  BOOST_CHECK_THROW(parser.parse("d8:announce22:http://tracker.com4:infod6:lengthi123e4:name4:test12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaa"), std::runtime_error);
+  Parser parser;
+  BOOST_CHECK_THROW(parser.parse("d8:announce22:http://tracker.com4:infod6:lengthi123e4:name4:test12:piece "
+                                 "lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaa"),
+                    std::runtime_error);
+  BOOST_CHECK_THROW(parser.parse("d8:announce22:http://tracker.com4:infod6:lengthi123e4:name4:test12:piece "
+                                 "lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaa"),
+                    std::runtime_error);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

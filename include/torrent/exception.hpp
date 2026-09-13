@@ -3,12 +3,16 @@
 
 #include <stdexcept>
 #include <string>
-class TorrentParserException: public std::runtime_error
-{
-public:
-  explicit TorrentParserException(const std::string &msg):
-    std::runtime_error(msg)
-  {}
-};
 
+namespace torrent_client::torrent
+{
+  class ParserException: public std::runtime_error
+  {
+  public:
+    explicit ParserException(const std::string &msg):
+      std::runtime_error(msg)
+    {}
+  };
+
+}
 #endif

@@ -8,20 +8,24 @@
 #include "torrent/torrent_file.hpp"
 #include "tracker_client.hpp"
 
-class TrackerManager
+namespace torrent_client::tracker
 {
-private:
-  const TorrentFile &torrent_;
-  std::unique_ptr< TrackerClient > client_;
-  std::string peer_id_;
-  std::string last_successful_url_;
-  int64_t last_interval_;
 
-public:
-  TrackerManager(const TorrentFile &torrent, const std::string &peer_id);
-  std::vector< Peer > get_peers();
-  std::vector< Peer > refresh_peers();
-  int64_t get_last_interval() const;
-};
+  class Manager
+  {
+  private:
+    const torrent::File &torrent_;
+    std::unique_ptr< Client > client_;
+    std::string peer_id_;
+    std::string last_successful_url_;
+    int64_t last_interval_;
 
+  public:
+    Manager(const torrent::File &torrent, const std::string &peer_id);
+    std::vector< Peer > get_peers();
+    std::vector< Peer > refresh_peers();
+    int64_t get_last_interval() const;
+  };
+
+}
 #endif

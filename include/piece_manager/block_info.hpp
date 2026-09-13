@@ -3,14 +3,18 @@
 
 #include <cstdint>
 #include <vector>
-struct BlockInfo
-{
-  int piece_index;
-  int offset;
-  int length;
-  bool requested;
-  bool received;
-  std::vector< uint8_t > data;
-};
 
+namespace torrent_client::piece
+{
+  struct BlockInfo
+  {
+    int piece_index;
+    int offset;
+    int length;
+    bool requested;
+    bool received;
+    std::vector< uint8_t > data;
+  };
+
+}
 #endif

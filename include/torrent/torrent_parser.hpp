@@ -4,15 +4,19 @@
 #include "bencode/parser.hpp"
 #include "torrent_file.hpp"
 
-class TorrentParser
+namespace torrent_client::torrent
 {
-private:
-  BencodeParser parser;
 
-public:
-  TorrentParser();
-  TorrentParser(const std::string &data);
-  TorrentFile parse();
-  TorrentFile parse(const std::string &str);
-  TorrentFile parseFromFile(const std::string &filename);
-};
+  class Parser
+  {
+  private:
+    bencode::Parser parser;
+
+  public:
+    Parser();
+    Parser(const std::string &data);
+    File parse();
+    File parse(const std::string &str);
+    File parseFromFile(const std::string &filename);
+  };
+}

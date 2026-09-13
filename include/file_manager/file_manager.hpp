@@ -4,39 +4,43 @@
 #include <mutex>
 #include <string>
 #include "torrent/torrent_file.hpp"
-class FileManager
+
+namespace torrent_client::file
 {
-public:
-  FileManager(const TorrentFile &torrent, const std::string &download_dir = ".");
-  ~FileManager();
-  void write_piece(int piece_index, int piece_length, const std::vector< uint8_t > &data);
-  void write_data(uint64_t offset, const std::vector< uint8_t > &data);
-  bool exists() const;
-  uint64_t get_downloaded_size() const;
-  bool is_piece_written(int piece_index, int piece_length) const;
-  std::vector< TorrentFileInfo > get_files() const;
-  uint64_t get_total_size() const;
-  std::string get_download_directory() const;
+  class Manager
+  {
+  public:
+    Manager(const torrent::File &torrent, const std::string &download_dir = ".");
+    ~Manager();
+    void write_piece(int piece_index, int piece_length, const std::vector< uint8_t > &data);
+    void write_data(uint64_t offset, const std::vector< uint8_t > &data);
+    bool exists() const;
+    uint64_t get_downloaded_size() const;
+    bool is_piece_written(int piece_index, int piece_length) const;
+    std::vector< torrent::FileInfo > get_files() const;
+    uint64_t get_total_size() const;
+    std::string get_download_directory() const;
 
-private:
-  void create_directories();
-  void initialize_files();
-  void process_single_file(const TorrentFileInfo &file_info);
-  bool file_exists_and_valid(const std::string &path, uint64_t expected_size);
-  void create_or_resize_file(const std::string &path, const TorrentFileInfo &file_info);
-  void resize_file_to_size(std::fstream &file, const std::string &path, uint64_t size);
-  std::fstream &get_file_stream(const std::string &file_path);
-  void close_all_files();
-  std::string build_full_path(const std::string &) const;
-  const TorrentFileInfo *find_file_by_offset(uint64_t offset) const;
+  private:
+    void create_directories();
+    void initialize_files();
+    void process_single_file(const torrent::FileInfo &file_info);
+    bool file_exists_and_valid(const std::string &path, uint64_t expected_size);
+    void create_or_resize_file(const std::string &path, const torrent::FileInfo &file_info);
+    void resize_file_to_size(std::fstream &file, const std::string &path, uint64_t size);
+    std::fstream &get_file_stream(const std::string &file_path);
+    void close_all_files();
+    std::string build_full_path(const std::string &) const;
+    const torrent::FileInfo *find_file_by_offset(uint64_t offset) const;
 
-  std::vector< TorrentFileInfo > files_;
-  std::string download_dir_;
-  uint64_t total_size_;
-  mutable std::mutex mutex_;
-  mutable std::map< std::string, std::fstream > open_files_;
-  bool initialized_;
-  uint64_t downloaded_bytes_;
-};
+    std::vector< torrent::FileInfo > files_;
+    std::string download_dir_;
+    uint64_t total_size_;
+    mutable std::mutex mutex_;
+    mutable std::map< std::string, std::fstream > open_files_;
+    bool initialized_;
+    uint64_t downloaded_bytes_;
+  };
 
+}
 #endif

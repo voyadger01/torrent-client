@@ -3,534 +3,539 @@
 #include <boost/asio/io_context.hpp>
 #include "log/logger.hpp"
 
-void PeerConnection::close_socket()
+namespace torrent_client::peer
 {
-  boost::system::error_code ec;
-  if (socket_.is_open()) {
-    ec = socket_.close(ec);
-    if (ec) {
-      Logger::warn("Socket close error: " + ec.message());
+  void Connection::close_socket()
+  {
+    boost::system::error_code ec;
+    if (socket_.is_open()) {
+      ec = socket_.close(ec);
+      if (ec) {
+        log::Logger::warn("Socket close error: " + ec.message());
+      }
+    }
+    state_ = State::Disconnected;
+  }
+
+  void Connection::send_handshake()
+  {
+    state_ = State::Handshaking;
+
+    log::Logger::info("Sending handshake");
+    std::vector< uint8_t > handshake = make_handshake();
+    boost::asio::async_write(socket_, boost::asio::buffer(handshake),
+                             [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
+                               if (!ec) {
+                                 log::Logger::info("Handshake sent");
+                                 self->read_handshake_response();
+                               } else {
+                                 log::Logger::error("Handshake send failed: " + ec.message());
+                                 self->close_socket();
+                                 if (self->on_error_) {
+                                   self->on_error_(self->numeric_peer_id_, "");
+                                 }
+                                 return;
+                               }
+                             });
+  }
+
+  std::vector< uint8_t > Connection::make_handshake()
+  {
+    std::vector< uint8_t > handshake;
+    handshake.reserve(68);
+    handshake.push_back(19);
+    const char *protocol = "BitTorrent protocol";
+    handshake.insert(handshake.end(), protocol, protocol + 19);
+    handshake.insert(handshake.end(), 8, 0);
+    handshake.insert(handshake.end(), info_hash_.begin(), info_hash_.end());
+    handshake.insert(handshake.end(), peer_id_.begin(), peer_id_.end());
+    return handshake;
+  }
+
+  void Connection::read_handshake_response()
+  {
+    buffer_.resize(68);
+    boost::asio::async_read(socket_, boost::asio::buffer(buffer_),
+                            [self = shared_from_this()](const boost::system::error_code &ec, size_t bytes_read) {
+                              if (!ec) {
+                                if (!self->validate_handshake(self->buffer_, bytes_read)) {
+                                  log::Logger::error("Bad handshake peer response");
+                                  if (self->on_error_) {
+                                    self->on_error_(self->numeric_peer_id_, "");
+                                  }
+                                }
+                                self->state_ = State::Ready;
+                                self->start_keepalive_timer();
+                                self->read_loop();
+                              } else {
+                                log::Logger::error("Handshake read failure: " + ec.message());
+                                self->close_socket();
+                                if (self->on_disconnect_) {
+                                  self->on_disconnect_();
+                                }
+                              }
+                            });
+  }
+
+  bool Connection::validate_handshake(const std::vector< uint8_t > &buf, size_t bytes)
+  {
+    bool res = bytes == 68;
+    res = res && buf.at(0) == 19;
+    res = res && (std::string(buf.begin() + 1, buf.begin() + 20) == "BitTorrent protocol");
+    res = res && (std::string(buf.begin() + 28, buf.begin() + 48) == info_hash_);
+    return res;
+  }
+
+  void Connection::start_keepalive_timer()
+  {
+    keepalive_timer_ = std::make_shared< boost::asio::steady_timer >(io_context_);
+    if (state_ != State::Ready) {
+      return;
+    }
+    keepalive_timer_->expires_after(std::chrono::minutes(2));
+    keepalive_timer_->async_wait([self = shared_from_this()](const boost::system::error_code &ec) {
+      if (!ec && self->state_ == State::Ready) {
+        self->send_keepalive();
+        self->start_keepalive_timer();
+      }
+    });
+  }
+
+  void Connection::read_loop()
+  {
+    if (state_ != State::Ready) {
+      return;
+    }
+    read_length();
+  }
+
+  void Connection::process_message(uint8_t message_id, const std::vector< uint8_t > &payload)
+  {
+    switch (message_id) {
+    case 0:
+      handle_choke();
+      break;
+    case 1:
+      handle_unchoke();
+      break;
+    case 2:
+      handle_interested();
+      break;
+    case 3:
+      handle_not_interested();
+      break;
+    case 4:
+      handle_have(payload);
+      break;
+    case 5:
+      handle_bitfield(payload);
+      break;
+    case 6:
+      handle_request(payload);
+      break;
+    case 7:
+      handle_piece(payload);
+      break;
+    case 8:
+      handle_cancel(payload);
+      break;
+    default:
+      log::Logger::warn("Unknown message ID: " + std::to_string(message_id));
     }
   }
-  state_ = State::Disconnected;
-}
 
-void PeerConnection::send_handshake()
-{
-  state_ = State::Handshaking;
+  void Connection::handle_choke()
+  {
+    choked_ = true;
+    log::Logger::info("Peer chocked us");
+    if (on_choke_) {
+      on_choke_();
+    }
+  }
 
-  Logger::info("Sending handshake");
-  std::vector< uint8_t > handshake = make_handshake();
-  boost::asio::async_write(socket_, boost::asio::buffer(handshake),
-                           [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
-                             if (!ec) {
-                               Logger::info("Handshake sent");
-                               self->read_handshake_response();
-                             } else {
-                               Logger::error("Handshake send failed: " + ec.message());
-                               self->close_socket();
-                               if (self->on_error_) {
-                                 self->on_error_(self->numeric_peer_id_, "");
-                               }
-                               return;
-                             }
-                           });
-}
+  void Connection::handle_unchoke()
+  {
+    choked_ = false;
+    log::Logger::info("Peer unchoked us");
+    if (on_unchoke_) {
+      on_unchoke_();
+    }
+  }
 
-std::vector< uint8_t > PeerConnection::make_handshake()
-{
-  std::vector< uint8_t > handshake;
-  handshake.reserve(68);
-  handshake.push_back(19);
-  const char *protocol = "BitTorrent protocol";
-  handshake.insert(handshake.end(), protocol, protocol + 19);
-  handshake.insert(handshake.end(), 8, 0);
-  handshake.insert(handshake.end(), info_hash_.begin(), info_hash_.end());
-  handshake.insert(handshake.end(), peer_id_.begin(), peer_id_.end());
-  return handshake;
-}
+  void Connection::handle_interested()
+  {
+    peer_interested_ = true;
+    log::Logger::info("Peer is interested in us");
+  }
 
-void PeerConnection::read_handshake_response()
-{
-  buffer_.resize(68);
-  boost::asio::async_read(socket_, boost::asio::buffer(buffer_),
-                          [self = shared_from_this()](const boost::system::error_code &ec, size_t bytes_read) {
-                            if (!ec) {
-                              if (!self->validate_handshake(self->buffer_, bytes_read)) {
-                                Logger::error("Bad handshake peer response");
+  void Connection::handle_not_interested()
+  {
+    peer_interested_ = false;
+    log::Logger::info("Peer is not interested in us");
+  }
+
+  void Connection::handle_have(const std::vector< uint8_t > &payload)
+  {
+    if (payload.size() < 4) {
+      log::Logger::error("Payload too small");
+      return;
+    }
+    int piece_index = 0;
+    std::memcpy(&piece_index, payload.data(), 4);
+    piece_index = ntohl(piece_index);
+    if (piece_index >= static_cast< int >(bitfield_.size())) {
+      bitfield_.resize(piece_index, false);
+    }
+    bitfield_[piece_index] = true;
+    log::Logger::info("Peer has piece " + std::to_string(piece_index));
+    if (on_have_) {
+      on_have_(piece_index);
+    }
+  }
+
+  void Connection::handle_bitfield(const std::vector< uint8_t > &payload)
+  {
+    bitfield_.clear();
+    bitfield_.reserve(payload.size() * 8);
+    for (uint8_t byte : payload) {
+      for (int i = 7; i >= 0; --i) {
+        bitfield_.push_back((byte >> i) & 1);
+      }
+    }
+    int count = std::count(bitfield_.begin(), bitfield_.end(), true);
+    log::Logger::info("Bitfield received: " + std::to_string(bitfield_.size()) + " pieces, " + std::to_string(count)
+                      + " available");
+    if (on_bitfield_) {
+      on_bitfield_(bitfield_);
+    }
+  }
+
+  void Connection::handle_request(const std::vector< uint8_t > &)
+  {
+    log::Logger::info("Ignoring request because no upload implemented");
+  }
+
+  void Connection::handle_piece(const std::vector< uint8_t > &payload)
+  {
+    if (payload.size() < 8) {
+      log::Logger::error("Payload too small");
+      return;
+    }
+    int piece_index = 0;
+    std::memcpy(&piece_index, payload.data(), 4);
+    piece_index = ntohl(piece_index);
+
+    int offset = 0;
+    std::memcpy(&offset, payload.data() + 4, 4);
+    offset = ntohl(offset);
+
+    std::vector< uint8_t > data(payload.begin() + 8, payload.end());
+    log::Logger::info("Received piece " + std::to_string(piece_index) + " offset: " + std::to_string(offset)
+                      + " size: " + std::to_string(data.size()));
+    if (on_piece_) {
+      on_piece_(piece_index, offset, data);
+    }
+  }
+
+  void Connection::handle_cancel(const std::vector< uint8_t > &)
+  {
+    log::Logger::info("Ignoring cancel because no upload implemented");
+  }
+
+  void Connection::read_length()
+  {
+    boost::asio::async_read(socket_, boost::asio::buffer(&message_length_, sizeof(message_length_)),
+                            [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
+                              if (ec) {
                                 if (self->on_error_) {
                                   self->on_error_(self->numeric_peer_id_, "");
                                 }
+                                return;
                               }
-                              self->state_ = State::Ready;
-                              self->start_keepalive_timer();
-                              self->read_loop();
-                            } else {
-                              Logger::error("Handshake read failure: " + ec.message());
-                              self->close_socket();
-                              if (self->on_disconnect_) {
-                                self->on_disconnect_();
-                              }
-                            }
-                          });
-}
-
-bool PeerConnection::validate_handshake(const std::vector< uint8_t > &buf, size_t bytes)
-{
-  bool res = bytes == 68;
-  res = res && buf.at(0) == 19;
-  res = res && (std::string(buf.begin() + 1, buf.begin() + 20) == "BitTorrent protocol");
-  res = res && (std::string(buf.begin() + 28, buf.begin() + 48) == info_hash_);
-  return res;
-}
-
-void PeerConnection::start_keepalive_timer()
-{
-  keepalive_timer_ = std::make_shared< boost::asio::steady_timer >(io_context_);
-  if (state_ != State::Ready) {
-    return;
+                              self->on_length_received();
+                            });
   }
-  keepalive_timer_->expires_after(std::chrono::minutes(2));
-  keepalive_timer_->async_wait([self = shared_from_this()](const boost::system::error_code &ec) {
-    if (!ec && self->state_ == State::Ready) {
-      self->send_keepalive();
-      self->start_keepalive_timer();
+
+  void Connection::on_length_received()
+  {
+    message_length_ = ntohl(message_length_);
+    if (message_length_ == 0) {
+      read_loop();
+      return;
     }
-  });
-}
-
-void PeerConnection::read_loop()
-{
-  if (state_ != State::Ready) {
-    return;
+    read_message_id();
   }
-  read_length();
-}
 
-void PeerConnection::process_message(uint8_t message_id, const std::vector< uint8_t > &payload)
-{
-  switch (message_id) {
-  case 0:
-    handle_choke();
-    break;
-  case 1:
-    handle_unchoke();
-    break;
-  case 2:
-    handle_interested();
-    break;
-  case 3:
-    handle_not_interested();
-    break;
-  case 4:
-    handle_have(payload);
-    break;
-  case 5:
-    handle_bitfield(payload);
-    break;
-  case 6:
-    handle_request(payload);
-    break;
-  case 7:
-    handle_piece(payload);
-    break;
-  case 8:
-    handle_cancel(payload);
-    break;
-  default:
-    Logger::warn("Unknown message ID: " + std::to_string(message_id));
-  }
-}
-
-void PeerConnection::handle_choke()
-{
-  choked_ = true;
-  Logger::info("Peer chocked us");
-  if (on_choke_) {
-    on_choke_();
-  }
-}
-
-void PeerConnection::handle_unchoke()
-{
-  choked_ = false;
-  Logger::info("Peer unchoked us");
-  if (on_unchoke_) {
-    on_unchoke_();
-  }
-}
-
-void PeerConnection::handle_interested()
-{
-  peer_interested_ = true;
-  Logger::info("Peer is interested in us");
-}
-
-void PeerConnection::handle_not_interested()
-{
-  peer_interested_ = false;
-  Logger::info("Peer is not interested in us");
-}
-
-void PeerConnection::handle_have(const std::vector< uint8_t > &payload)
-{
-  if (payload.size() < 4) {
-    Logger::error("Payload too small");
-    return;
-  }
-  int piece_index = 0;
-  std::memcpy(&piece_index, payload.data(), 4);
-  piece_index = ntohl(piece_index);
-  if (piece_index >= static_cast< int >(bitfield_.size())) {
-    bitfield_.resize(piece_index, false);
-  }
-  bitfield_[piece_index] = true;
-  Logger::info("Peer has piece " + std::to_string(piece_index));
-  if (on_have_) {
-    on_have_(piece_index);
-  }
-}
-
-void PeerConnection::handle_bitfield(const std::vector< uint8_t > &payload)
-{
-  bitfield_.clear();
-  bitfield_.reserve(payload.size() * 8);
-  for (uint8_t byte : payload) {
-    for (int i = 7; i >= 0; --i) {
-      bitfield_.push_back((byte >> i) & 1);
-    }
-  }
-  int count = std::count(bitfield_.begin(), bitfield_.end(), true);
-  Logger::info("Bitfield received: " + std::to_string(bitfield_.size()) + " pieces, " + std::to_string(count)
-               + " available");
-  if (on_bitfield_) {
-    on_bitfield_(bitfield_);
-  }
-}
-
-void PeerConnection::handle_request(const std::vector< uint8_t > &)
-{
-  Logger::info("Ignoring request because no upload implemented");
-}
-
-void PeerConnection::handle_piece(const std::vector< uint8_t > &payload)
-{
-  if (payload.size() < 8) {
-    Logger::error("Payload too small");
-    return;
-  }
-  int piece_index = 0;
-  std::memcpy(&piece_index, payload.data(), 4);
-  piece_index = ntohl(piece_index);
-
-  int offset = 0;
-  std::memcpy(&offset, payload.data() + 4, 4);
-  offset = ntohl(offset);
-
-  std::vector< uint8_t > data(payload.begin() + 8, payload.end());
-  Logger::info("Received piece " + std::to_string(piece_index) + " offset: " + std::to_string(offset)
-               + " size: " + std::to_string(data.size()));
-  if (on_piece_) {
-    on_piece_(piece_index, offset, data);
-  }
-}
-
-void PeerConnection::handle_cancel(const std::vector< uint8_t > &)
-{
-  Logger::info("Ignoring cancel because no upload implemented");
-}
-
-void PeerConnection::read_length()
-{
-  boost::asio::async_read(socket_, boost::asio::buffer(&message_length_, sizeof(message_length_)),
-                          [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
-                            if (ec) {
-                              if (self->on_error_) {
-                                self->on_error_(self->numeric_peer_id_, "");
+  void Connection::read_message_id()
+  {
+    boost::asio::async_read(socket_, boost::asio::buffer(&message_id_, sizeof(message_id_)),
+                            [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
+                              if (ec) {
+                                if (self->on_error_) {
+                                  self->on_error_(self->numeric_peer_id_, "");
+                                }
+                                return;
                               }
-                              return;
-                            }
-                            self->on_length_received();
-                          });
-}
+                              self->read_payload();
+                            });
+  }
 
-void PeerConnection::on_length_received()
-{
-  message_length_ = ntohl(message_length_);
-  if (message_length_ == 0) {
+  void Connection::read_payload()
+  {
+    buffer_.resize(message_length_ - 1);
+    boost::asio::async_read(socket_, boost::asio::buffer(buffer_),
+                            [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
+                              if (ec) {
+                                if (self->on_error_) {
+                                  self->on_error_(self->numeric_peer_id_, "");
+                                }
+
+                                return;
+                              }
+                              self->handle_message();
+                            });
+  }
+
+  void Connection::handle_message()
+  {
+    process_message(message_id_, buffer_);
     read_loop();
-    return;
-  }
-  read_message_id();
-}
-
-void PeerConnection::read_message_id()
-{
-  boost::asio::async_read(socket_, boost::asio::buffer(&message_id_, sizeof(message_id_)),
-                          [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
-                            if (ec) {
-                              if (self->on_error_) {
-                                self->on_error_(self->numeric_peer_id_, "");
-                              }
-                              return;
-                            }
-                            self->read_payload();
-                          });
-}
-
-void PeerConnection::read_payload()
-{
-  buffer_.resize(message_length_ - 1);
-  boost::asio::async_read(socket_, boost::asio::buffer(buffer_),
-                          [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
-                            if (ec) {
-                              if (self->on_error_) {
-                                self->on_error_(self->numeric_peer_id_, "");
-                              }
-
-                              return;
-                            }
-                            self->handle_message();
-                          });
-}
-
-void PeerConnection::handle_message()
-{
-  process_message(message_id_, buffer_);
-  read_loop();
-}
-
-void PeerConnection::send_message(uint8_t message_id, const std::vector< uint8_t > &payload)
-{
-  if (state_ != State::Ready) {
-    Logger::error("Wrong state for sending message");
-    return;
   }
 
-  std::vector< uint8_t > message;
-  message.reserve(5 + payload.size());
-  uint32_t length = htonl(payload.size() + 1);
-  message.insert(message.end(), reinterpret_cast< const uint8_t * >(&length),
-                 reinterpret_cast< const uint8_t * >(&length) + 4);
-  message.push_back(message_id);
-  message.insert(message.end(), payload.begin(), payload.end());
-
-  boost::asio::async_write(socket_, boost::asio::buffer(message),
-                           [self = shared_from_this(), message_id](const boost::system::error_code &ec, size_t) {
-                             if (ec) {
-                               Logger::error("Send message " + std::to_string(message_id) + "failed: " + ec.message());
-                               self->close_socket();
-                               if (self->on_disconnect_) {
-                                 self->on_disconnect_();
-                               }
-                             }
-                           });
-}
-
-PeerConnection::PeerConnection(boost::asio::io_context &io_context, const Peer &peer, const std::string &info_hash,
-                                int numeric_peer_id, const std::string &peer_id):
-  io_context_(io_context),
-  peer_id_(peer_id),
-  info_hash_(info_hash),
-  socket_(io_context),
-  state_(State::Disconnected),
-  choked_(true),
-  interested_(false),
-  peer_choked_(true),
-  peer_interested_(false),
-  numeric_peer_id_(numeric_peer_id)
-{
-  boost::system::error_code ec;
-  auto address = boost::asio::ip::make_address(peer.ip);
-  if (ec) {
-    throw std::runtime_error("Invalid IP address: " + peer.ip);
-  }
-  endpoint_ = boost::asio::ip::tcp::endpoint(address, peer.port);
-  Logger::debug("PeerConnection created for " + peer.ip + ":" + std::to_string(peer.port));
-}
-
-void PeerConnection::start()
-{
-  if (state_ != State::Disconnected) {
-    Logger::error("start() called in wrong state");
-    return;
-  }
-  state_ = State::Connecting;
-  Logger::info("Starting connection to " + endpoint_.address().to_string() + ":" + std::to_string(endpoint_.port()));
-  socket_.async_connect(endpoint_, [self = shared_from_this()](const boost::system::error_code &ec) {
-    if (!ec) {
-      Logger::info("Connected to peer");
-      self->state_ = State::Connected;
-      self->send_handshake();
-    } else {
-      Logger::error("Connection failed: " + ec.message());
-      self->close_socket();
-      if (self->on_disconnect_) {
-        self->on_disconnect_();
-      }
+  void Connection::send_message(uint8_t message_id, const std::vector< uint8_t > &payload)
+  {
+    if (state_ != State::Ready) {
+      log::Logger::error("Wrong state for sending message");
+      return;
     }
-  });
-}
 
-void PeerConnection::stop()
-{
-  Logger::info("Stopping connection");
-  if (keepalive_timer_) {
-    keepalive_timer_->cancel();
-    keepalive_timer_.reset();
-  }
+    std::vector< uint8_t > message;
+    message.reserve(5 + payload.size());
+    uint32_t length = htonl(payload.size() + 1);
+    message.insert(message.end(), reinterpret_cast< const uint8_t * >(&length),
+                   reinterpret_cast< const uint8_t * >(&length) + 4);
+    message.push_back(message_id);
+    message.insert(message.end(), payload.begin(), payload.end());
 
-  close_socket();
-  state_ = State::Disconnected;
-  if (on_disconnect_) {
-    on_disconnect_();
-  }
-}
-
-void PeerConnection::send_interested()
-{
-  if (state_ != State::Ready) {
-    Logger::error("Wrong state for interested");
-    return;
-  }
-  interested_ = true;
-  send_message(2, std::vector< uint8_t >{});
-}
-
-void PeerConnection::send_not_interested()
-{
-  if (state_ != State::Ready) {
-    Logger::error("Wrong state for interested");
-    return;
-  }
-  interested_ = false;
-  send_message(2, std::vector< uint8_t >{});
-}
-
-void PeerConnection::request_block(int piece_index, int offset, int length) // вынести логику
-{
-  if (state_ != State::Ready) {
-    Logger::error("Wrong state for interested");
-    return;
-  }
-  if (choked_) {
-    Logger::error("Cannot request block while chocked");
-    return;
-  }
-  std::vector< uint8_t > payload(12);
-  uint32_t idx = ntohl(piece_index);
-  std::memcpy(payload.data(), &idx, 4);
-
-  uint32_t off = ntohl(offset);
-  std::memcpy(payload.data() + 4, &off, 4);
-
-  uint32_t len = ntohl(length);
-  std::memcpy(payload.data() + 8, &len, 4);
-  send_message(6, payload);
-  Logger::info("Requested piece " + std::to_string(piece_index) + " offset " + std::to_string(offset) + " length "
-               + std::to_string(length));
-}
-
-void PeerConnection::cancel_request(int piece_index, int offset, int length)
-{
-  if (state_ != State::Ready) {
-    Logger::error("Wrong state for cancel");
-    return;
-  }
-  std::vector< uint8_t > payload(12);
-  uint32_t idx = ntohl(piece_index);
-  std::memcpy(payload.data(), &idx, 4);
-
-  uint32_t off = ntohl(offset);
-  std::memcpy(payload.data() + 4, &off, 4);
-
-  uint32_t len = ntohl(length);
-  std::memcpy(payload.data() + 8, &len, 4);
-  send_message(6, payload);
-  Logger::info("Cancel request piece " + std::to_string(piece_index) + " offset " + std::to_string(offset));
-}
-
-void PeerConnection::send_keepalive()
-{
-  if (state_ != State::Ready) {
-    return;
-  }
-  uint32_t zero = 0;
-  boost::asio::async_write(socket_, boost::asio::buffer(&zero, sizeof(zero)),
-                           [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
-                             if (ec) {
-                               Logger::error("Keepalive failed: " + ec.message());
-                               self->close_socket();
-                               if (self->on_disconnect_) {
-                                 self->on_disconnect_();
-                               } else {
-                                 Logger::debug("Keepalive sent");
+    boost::asio::async_write(socket_, boost::asio::buffer(message),
+                             [self = shared_from_this(), message_id](const boost::system::error_code &ec, size_t) {
+                               if (ec) {
+                                 log::Logger::error("Send message " + std::to_string(message_id)
+                                                    + "failed: " + ec.message());
+                                 self->close_socket();
+                                 if (self->on_disconnect_) {
+                                   self->on_disconnect_();
+                                 }
                                }
-                             }
-                           });
-}
+                             });
+  }
 
-bool PeerConnection::is_peer_interested() const
-{
-  return peer_interested_;
-}
+  Connection::Connection(boost::asio::io_context &io_context, const tracker::Peer &peer, const std::string &info_hash,
+                         int numeric_peer_id, const std::string &peer_id):
+    io_context_(io_context),
+    peer_id_(peer_id),
+    info_hash_(info_hash),
+    socket_(io_context),
+    state_(State::Disconnected),
+    choked_(true),
+    interested_(false),
+    peer_choked_(true),
+    peer_interested_(false),
+    numeric_peer_id_(numeric_peer_id)
+  {
+    boost::system::error_code ec;
+    auto address = boost::asio::ip::make_address(peer.ip);
+    if (ec) {
+      throw std::runtime_error("Invalid IP address: " + peer.ip);
+    }
+    endpoint_ = boost::asio::ip::tcp::endpoint(address, peer.port);
+    log::Logger::debug("Connection created for " + peer.ip + ":" + std::to_string(peer.port));
+  }
 
-bool PeerConnection::is_choked() const
-{
-  return choked_;
-}
+  void Connection::start()
+  {
+    if (state_ != State::Disconnected) {
+      log::Logger::error("start() called in wrong state");
+      return;
+    }
+    state_ = State::Connecting;
+    log::Logger::info("Starting connection to " + endpoint_.address().to_string() + ":"
+                      + std::to_string(endpoint_.port()));
+    socket_.async_connect(endpoint_, [self = shared_from_this()](const boost::system::error_code &ec) {
+      if (!ec) {
+        log::Logger::info("Connected to peer");
+        self->state_ = State::Connected;
+        self->send_handshake();
+      } else {
+        log::Logger::error("Connection failed: " + ec.message());
+        self->close_socket();
+        if (self->on_disconnect_) {
+          self->on_disconnect_();
+        }
+      }
+    });
+  }
 
-bool PeerConnection::has_piece(int piece_index) const
-{
-  return piece_index >= 0 && piece_index < static_cast< int >(bitfield_.size()) && bitfield_[piece_index];
-}
+  void Connection::stop()
+  {
+    log::Logger::info("Stopping connection");
+    if (keepalive_timer_) {
+      keepalive_timer_->cancel();
+      keepalive_timer_.reset();
+    }
 
-std::vector< bool > PeerConnection::get_bitfield() const
-{
-  return bitfield_;
-}
+    close_socket();
+    state_ = State::Disconnected;
+    if (on_disconnect_) {
+      on_disconnect_();
+    }
+  }
 
-std::string PeerConnection::get_remote_peer_id() const
-{
-  return remote_peer_id_;
-}
+  void Connection::send_interested()
+  {
+    if (state_ != State::Ready) {
+      log::Logger::error("Wrong state for interested");
+      return;
+    }
+    interested_ = true;
+    send_message(2, std::vector< uint8_t >{});
+  }
 
-void PeerConnection::set_on_bitfield(std::function< void(const std::vector< bool > &) > callback)
-{
-  on_bitfield_ = std::move(callback);
-}
+  void Connection::send_not_interested()
+  {
+    if (state_ != State::Ready) {
+      log::Logger::error("Wrong state for interested");
+      return;
+    }
+    interested_ = false;
+    send_message(2, std::vector< uint8_t >{});
+  }
 
-void PeerConnection::set_on_have(std::function< void(int) > callback)
-{
-  on_have_ = std::move(callback);
-}
+  void Connection::request_block(int piece_index, int offset, int length) // вынести логику
+  {
+    if (state_ != State::Ready) {
+      log::Logger::error("Wrong state for interested");
+      return;
+    }
+    if (choked_) {
+      log::Logger::error("Cannot request block while chocked");
+      return;
+    }
+    std::vector< uint8_t > payload(12);
+    uint32_t idx = ntohl(piece_index);
+    std::memcpy(payload.data(), &idx, 4);
 
-void PeerConnection::set_on_unchoke(std::function< void() > callback)
-{
-  on_unchoke_ = std::move(callback);
-}
+    uint32_t off = ntohl(offset);
+    std::memcpy(payload.data() + 4, &off, 4);
 
-void PeerConnection::set_on_choke(std::function< void() > callback)
-{
-  on_choke_ = std::move(callback);
-}
+    uint32_t len = ntohl(length);
+    std::memcpy(payload.data() + 8, &len, 4);
+    send_message(6, payload);
+    log::Logger::info("Requested piece " + std::to_string(piece_index) + " offset " + std::to_string(offset)
+                      + " length " + std::to_string(length));
+  }
 
-void PeerConnection::set_on_piece(std::function< void(int, int, const std::vector< uint8_t > &) > callback)
-{
-  on_piece_ = std::move(callback);
-}
+  void Connection::cancel_request(int piece_index, int offset, int length)
+  {
+    if (state_ != State::Ready) {
+      log::Logger::error("Wrong state for cancel");
+      return;
+    }
+    std::vector< uint8_t > payload(12);
+    uint32_t idx = ntohl(piece_index);
+    std::memcpy(payload.data(), &idx, 4);
 
-void PeerConnection::set_on_disconnect(std::function< void() > callback)
-{
-  on_disconnect_ = std::move(callback);
-}
+    uint32_t off = ntohl(offset);
+    std::memcpy(payload.data() + 4, &off, 4);
 
-void PeerConnection::set_on_error(std::function< void(int, const std::string &) > callback)
-{
-  on_error_ = std::move(callback);
-}
+    uint32_t len = ntohl(length);
+    std::memcpy(payload.data() + 8, &len, 4);
+    send_message(6, payload);
+    log::Logger::info("Cancel request piece " + std::to_string(piece_index) + " offset " + std::to_string(offset));
+  }
 
-PeerConnection::~PeerConnection()
-{
-  close_socket();
+  void Connection::send_keepalive()
+  {
+    if (state_ != State::Ready) {
+      return;
+    }
+    uint32_t zero = 0;
+    boost::asio::async_write(socket_, boost::asio::buffer(&zero, sizeof(zero)),
+                             [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
+                               if (ec) {
+                                 log::Logger::error("Keepalive failed: " + ec.message());
+                                 self->close_socket();
+                                 if (self->on_disconnect_) {
+                                   self->on_disconnect_();
+                                 } else {
+                                   log::Logger::debug("Keepalive sent");
+                                 }
+                               }
+                             });
+  }
+
+  bool Connection::is_peer_interested() const
+  {
+    return peer_interested_;
+  }
+
+  bool Connection::is_choked() const
+  {
+    return choked_;
+  }
+
+  bool Connection::has_piece(int piece_index) const
+  {
+    return piece_index >= 0 && piece_index < static_cast< int >(bitfield_.size()) && bitfield_[piece_index];
+  }
+
+  std::vector< bool > Connection::get_bitfield() const
+  {
+    return bitfield_;
+  }
+
+  std::string Connection::get_remote_peer_id() const
+  {
+    return remote_peer_id_;
+  }
+
+  void Connection::set_on_bitfield(std::function< void(const std::vector< bool > &) > callback)
+  {
+    on_bitfield_ = std::move(callback);
+  }
+
+  void Connection::set_on_have(std::function< void(int) > callback)
+  {
+    on_have_ = std::move(callback);
+  }
+
+  void Connection::set_on_unchoke(std::function< void() > callback)
+  {
+    on_unchoke_ = std::move(callback);
+  }
+
+  void Connection::set_on_choke(std::function< void() > callback)
+  {
+    on_choke_ = std::move(callback);
+  }
+
+  void Connection::set_on_piece(std::function< void(int, int, const std::vector< uint8_t > &) > callback)
+  {
+    on_piece_ = std::move(callback);
+  }
+
+  void Connection::set_on_disconnect(std::function< void() > callback)
+  {
+    on_disconnect_ = std::move(callback);
+  }
+
+  void Connection::set_on_error(std::function< void(int, const std::string &) > callback)
+  {
+    on_error_ = std::move(callback);
+  }
+
+  Connection::~Connection()
+  {
+    close_socket();
+  }
 }

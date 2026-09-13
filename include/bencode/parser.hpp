@@ -4,36 +4,40 @@
 #include <string>
 #include "value.hpp"
 
-class BencodeParser
+namespace torrent_client::bencode
 {
-private:
-  size_t pos;
-  std::string data; // мб заменить на string_view
-  std::string rawInfoData;
 
-  std::string read_until(char delimiter);
+  class Parser
+  {
+  private:
+    size_t pos;
+    std::string data; // мб заменить на string_view
+    std::string rawInfoData;
 
-  using list = std::vector< BencodeValue >;
-  using dict = std::map< std::string, BencodeValue >;
-  BencodeValue parse_integer();
-  BencodeValue parse_string();
-  BencodeValue parse_list();
-  BencodeValue parse_dictionary(bool);
-  std::string parse_key();
-  size_t find_info_start();
+    std::string read_until(char delimiter);
 
-  std::string extract_raw_dictionary(size_t start_pos) const;
+    using list = std::vector< Value >;
+    using dict = std::map< std::string, Value >;
+    Value parse_integer();
+    Value parse_string();
+    Value parse_list();
+    Value parse_dictionary(bool);
+    std::string parse_key();
+    size_t find_info_start();
 
-public:
-  BencodeParser();
-  explicit BencodeParser(const std::string &data);
+    std::string extract_raw_dictionary(size_t start_pos) const;
 
-  BencodeValue parse();
-  BencodeValue parse(const std::string &str);
-  BencodeValue parse_root();
+  public:
+    Parser();
+    explicit Parser(const std::string &data);
 
-  std::string getData() const noexcept;
-  std::string getRawInfo() const noexcept;
-};
+    Value parse();
+    Value parse(const std::string &str);
+    Value parse_root();
 
+    std::string getData() const noexcept;
+    std::string getRawInfo() const noexcept;
+  };
+
+}
 #endif

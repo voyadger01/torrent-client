@@ -1,89 +1,92 @@
+#include <cstdint>
+#include <stdexcept>
 #include <boost/test/tools/old/interface.hpp>
 #include <boost/test/unit_test.hpp>
 #include <boost/test/unit_test_suite.hpp>
-#include <cstdint>
-#include <stdexcept>
 #include "bencode/parser.hpp"
+
+using torrent_client::bencode::Parser;
+using torrent_client::bencode::Value;
 
 BOOST_AUTO_TEST_SUITE(bencodeTest)
 
 BOOST_AUTO_TEST_CASE(empty)
 {
-  BencodeParser parser("");
+  Parser parser("");
   BOOST_CHECK_THROW(parser.parse(), std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_CASE(bad_argument)
 {
-  BencodeParser parser("fadsfdfd");
+  Parser parser("fadsfdfd");
   BOOST_CHECK_THROW(parser.parse(), std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_CASE(default_integer)
 {
-  BencodeParser parser("i42e");
+  Parser parser("i42e");
   BOOST_CHECK_EQUAL(std::get< int64_t >(parser.parse().value), 42);
 }
 
 BOOST_AUTO_TEST_CASE(negative_integer)
 {
-  BencodeParser parser("i-42e");
+  Parser parser("i-42e");
   BOOST_CHECK_EQUAL(std::get< int64_t >(parser.parse().value), -42);
 }
 
 BOOST_AUTO_TEST_CASE(zero_integer)
 {
-  BencodeParser parser("i0e");
+  Parser parser("i0e");
   BOOST_CHECK_EQUAL(std::get< int64_t >(parser.parse().value), 0);
 }
 
 BOOST_AUTO_TEST_CASE(invalid_integer_empty)
 {
-  BencodeParser parser("ie");
+  Parser parser("ie");
   BOOST_CHECK_THROW(parser.parse(), std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_CASE(invalid_integer_leading_zero)
 {
-  BencodeParser parser("i042e");
+  Parser parser("i042e");
   BOOST_CHECK_THROW(parser.parse(), std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_CASE(default_string)
 {
-  BencodeParser parser("4:meow");
+  Parser parser("4:meow");
   BOOST_CHECK_EQUAL(std::get< std::string >(parser.parse().value), "meow");
 }
 
 BOOST_AUTO_TEST_CASE(bad_string)
 {
-  BencodeParser parser("5:meow");
+  Parser parser("5:meow");
   BOOST_CHECK_THROW(parser.parse(), std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_CASE(empty_string)
 {
-  BencodeParser parser("0:");
+  Parser parser("0:");
   BOOST_CHECK_EQUAL(std::get< std::string >(parser.parse().value), "");
 }
 
 BOOST_AUTO_TEST_CASE(string_with_spaces)
 {
-  BencodeParser parser("11:hello world");
+  Parser parser("11:hello world");
   BOOST_CHECK_EQUAL(std::get< std::string >(parser.parse().value), "hello world");
 }
 
 BOOST_AUTO_TEST_CASE(string_with_numbers)
 {
-  BencodeParser parser("6:123456");
+  Parser parser("6:123456");
   BOOST_CHECK_EQUAL(std::get< std::string >(parser.parse().value), "123456");
 }
 
 BOOST_AUTO_TEST_CASE(list)
 {
-  BencodeParser parser("li1ei2ei3ee");
+  Parser parser("li1ei2ei3ee");
   auto result = parser.parse().value;
-  auto list = std::get< std::vector<BencodeValue> >(result);
+  auto list = std::get< std::vector< Value > >(result);
   BOOST_CHECK_EQUAL(list.size(), 3);
   BOOST_CHECK_EQUAL(std::get< int64_t >(list[0].value), 1);
   BOOST_CHECK_EQUAL(std::get< int64_t >(list[1].value), 2);
@@ -92,17 +95,17 @@ BOOST_AUTO_TEST_CASE(list)
 
 BOOST_AUTO_TEST_CASE(empty_list)
 {
-  BencodeParser parser("le");
+  Parser parser("le");
   auto result = parser.parse().value;
-  auto list = std::get< std::vector<BencodeValue> >(result);
+  auto list = std::get< std::vector< Value > >(result);
   BOOST_CHECK_EQUAL(list.size(), 0);
 }
 
 BOOST_AUTO_TEST_CASE(list_with_strings)
 {
-  BencodeParser parser("l3:foo3:bar3:baze");
+  Parser parser("l3:foo3:bar3:baze");
   auto result = parser.parse().value;
-  auto list = std::get< std::vector<BencodeValue> >(result);
+  auto list = std::get< std::vector< Value > >(result);
   BOOST_CHECK_EQUAL(list.size(), 3);
   BOOST_CHECK_EQUAL(std::get< std::string >(list[0].value), "foo");
   BOOST_CHECK_EQUAL(std::get< std::string >(list[1].value), "bar");
@@ -111,9 +114,9 @@ BOOST_AUTO_TEST_CASE(list_with_strings)
 
 BOOST_AUTO_TEST_CASE(list_with_mixed_types)
 {
-  BencodeParser parser("li42e3:fooe");
+  Parser parser("li42e3:fooe");
   auto result = parser.parse().value;
-  auto list = std::get< std::vector<BencodeValue> >(result);
+  auto list = std::get< std::vector< Value > >(result);
   BOOST_CHECK_EQUAL(list.size(), 2);
   BOOST_CHECK_EQUAL(std::get< int64_t >(list[0].value), 42);
   BOOST_CHECK_EQUAL(std::get< std::string >(list[1].value), "foo");
@@ -121,26 +124,26 @@ BOOST_AUTO_TEST_CASE(list_with_mixed_types)
 
 BOOST_AUTO_TEST_CASE(empty_dict)
 {
-  BencodeParser parser("de");
+  Parser parser("de");
   auto result = parser.parse().value;
-  auto dict = std::get< std::map<std::string, BencodeValue> >(result);
+  auto dict = std::get< std::map< std::string, Value > >(result);
   BOOST_CHECK_EQUAL(dict.size(), 0);
 }
 
 BOOST_AUTO_TEST_CASE(dict_single_pair)
 {
-  BencodeParser parser("d3:foo3:bare");
+  Parser parser("d3:foo3:bare");
   auto result = parser.parse().value;
-  auto dict = std::get< std::map<std::string, BencodeValue> >(result);
+  auto dict = std::get< std::map< std::string, Value > >(result);
   BOOST_CHECK_EQUAL(dict.size(), 1);
   BOOST_CHECK_EQUAL(std::get< std::string >(dict.at("foo").value), "bar");
 }
 
 BOOST_AUTO_TEST_CASE(dict_multiple_pairs)
 {
-  BencodeParser parser("d3:fooi42e3:bar5:helloe");
+  Parser parser("d3:fooi42e3:bar5:helloe");
   auto result = parser.parse().value;
-  auto dict = std::get< std::map<std::string, BencodeValue> >(result);
+  auto dict = std::get< std::map< std::string, Value > >(result);
   BOOST_CHECK_EQUAL(dict.size(), 2);
   BOOST_CHECK_EQUAL(std::get< int64_t >(dict.at("foo").value), 42);
   BOOST_CHECK_EQUAL(std::get< std::string >(dict.at("bar").value), "hello");
@@ -148,17 +151,17 @@ BOOST_AUTO_TEST_CASE(dict_multiple_pairs)
 
 BOOST_AUTO_TEST_CASE(complex_nested_structure)
 {
-  BencodeParser parser("d4:listli1ed3:foo3:bareee");
+  Parser parser("d4:listli1ed3:foo3:bareee");
   auto result = parser.parse().value;
-  auto dict = std::get< std::map<std::string, BencodeValue> >(result);
+  auto dict = std::get< std::map< std::string, Value > >(result);
   BOOST_CHECK_EQUAL(dict.size(), 1);
-  
-  auto list = std::get< std::vector<BencodeValue> >(dict.at("list").value);
+
+  auto list = std::get< std::vector< Value > >(dict.at("list").value);
   BOOST_CHECK_EQUAL(list.size(), 2);
-  
+
   BOOST_CHECK_EQUAL(std::get< int64_t >(list[0].value), 1);
-  
-  auto nested_dict = std::get< std::map<std::string, BencodeValue> >(list[1].value);
+
+  auto nested_dict = std::get< std::map< std::string, Value > >(list[1].value);
   BOOST_CHECK_EQUAL(nested_dict.size(), 1);
   BOOST_CHECK_EQUAL(std::get< std::string >(nested_dict.at("foo").value), "bar");
 }

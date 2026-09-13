@@ -5,10 +5,14 @@
 #include <vector>
 #include "peer.hpp"
 
-struct TrackerResponce
+namespace torrent_client::tracker
 {
-  std::vector< Peer > peers;
-  int64_t interval;
-};
 
+  struct Responce
+  {
+    std::vector< Peer > peers;
+    int64_t interval;
+  };
+
+}
 #endif
