@@ -9,6 +9,7 @@ find_package(spdlog REQUIRED)
 find_package(Threads REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(Boost REQUIRED COMPONENTS filesystem)
+find_package(zstd REQUIRED)
 
 file(GLOB_RECURSE TORRENT_SOURCES CONFIGURE_DEPENDS
   src/*.cpp
