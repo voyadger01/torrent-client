@@ -1,11 +1,18 @@
 #include "tracker/tracker_client.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <httplib.h>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <variant>
 #include <vector>
+#ifdef _WIN32
+#include <winsock2.h>
+#else
+#include <arpa/inet.h>
+#endif
 #include "bencode/value.hpp"
 #include "tracker/peer.hpp"
 #include "tracker/peer_utils.hpp"
@@ -100,9 +107,9 @@ namespace torrent_client::tracker
     path += "&uploaded=0";
     path += "&downloaded=0";
     path += "&left=" + std::to_string(size);
-    auto res = client.Get(path);
     client.set_connection_timeout(5);
     client.set_read_timeout(10);
+    auto res = client.Get(path);
     if (!res || res->status != 200) {
       throw std::runtime_error("tracker request failed: "
                                + (res ? std::to_string(res->status) + '\n' : "no response\n"));

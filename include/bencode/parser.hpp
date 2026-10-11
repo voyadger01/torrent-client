@@ -11,7 +11,7 @@ namespace torrent_client::bencode
   {
   private:
     size_t pos;
-    std::string data; // мб заменить на string_view
+    std::string data;
     std::string rawInfoData;
 
     std::string read_until(char delimiter);

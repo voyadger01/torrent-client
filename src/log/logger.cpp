@@ -1,17 +1,14 @@
 #include "log/logger.hpp"
+#include <chrono>
+#include <ctime>
 #include <filesystem>
-#include <vector>
-#include <spdlog/details/os.h>
-#include <spdlog/sinks/rotating_file_sink.h>
-#include <spdlog/sinks/stdout_color_sinks-inl.h>
-#include <spdlog/spdlog-inl.h>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
 
 namespace torrent_client::log
 {
-  Logger::Logger():
-    initialized_(false)
-  {}
-
   Logger &Logger::getInstance()
   {
     static Logger instance;
@@ -20,62 +17,70 @@ namespace torrent_client::log
 
   void Logger::init(Destination dest, const std::string &filename, const std::string &log_dir)
   {
-    if (initialized_) {
-      return;
-    }
-    bool use_console = (dest == Destination::CONSOLE || dest == Destination::BOTH);
-    bool use_file = (dest == Destination::FILE || dest == Destination::BOTH);
-    if (use_file) {
-      std::filesystem::create_directories(log_dir);
-    }
-    std::vector< spdlog::sink_ptr > sinks;
+    {
+      std::lock_guard< std::mutex > lock(mutex_);
+      if (configured_) {
+        return;
+      }
 
-    if (use_console) {
-      auto console_sink = std::make_shared< spdlog::sinks::stdout_color_sink_mt >();
-      console_sink->set_pattern("[%Y-%m-%d %H:%M:%S] [%^%l%$] %v");
-      sinks.push_back(console_sink);
+      destination_ = dest;
+      if (destination_ == Destination::FILE || destination_ == Destination::BOTH) {
+        std::filesystem::create_directories(log_dir);
+        const std::string base_name = filename.empty() ? "torrent-client" : filename;
+        file_.open(std::filesystem::path(log_dir) / (base_name + ".log"), std::ios::out | std::ios::app);
+        if (!file_) {
+          throw std::runtime_error("Unable to open log file");
+        }
+      }
+      configured_ = true;
     }
 
-    if (use_file) {
-      auto fname = log_dir + "/" + filename + ".log";
-      auto file_sink = std::make_shared< spdlog::sinks::rotating_file_sink_mt >(fname, 1024 * 1024 * 10, 5);
-      file_sink->set_pattern("[%Y-%m-%d %H:%M:%S] [%l] [%t] %v");
-      sinks.push_back(file_sink);
-    }
-    if (sinks.empty()) {
-      auto console_sink = std::make_shared< spdlog::sinks::stdout_color_sink_mt >();
-      console_sink->set_pattern("[%Y-%m-%d %H:%M:%S] [%^%l%$] %v");
-      sinks.push_back(console_sink);
-    }
-    logger_ = std::make_shared< spdlog::logger >(filename, sinks.begin(), sinks.end());
-    logger_->set_level(spdlog::level::debug);
-    spdlog::set_default_logger(logger_);
-    initialized_ = true;
-    logger_->info("{} initialized", filename);
+    info((filename.empty() ? "torrent-client" : filename) + " initialized");
   }
 
-  std::shared_ptr< spdlog::logger > Logger::get()
+  void Logger::write(std::string_view level, const std::string &message)
   {
-    if (!initialized_) {
-      init();
+    const auto now = std::chrono::system_clock::now();
+    const std::time_t time = std::chrono::system_clock::to_time_t(now);
+    std::tm local_time{};
+#if defined(_WIN32)
+    localtime_s(&local_time, &time);
+#else
+    localtime_r(&time, &local_time);
+#endif
+
+    std::ostringstream line;
+    line << '[' << std::put_time(&local_time, "%Y-%m-%d %H:%M:%S") << "] [" << level << "] " << message;
+    const std::string formatted = line.str();
+
+    std::lock_guard< std::mutex > lock(mutex_);
+    if (!configured_ || destination_ == Destination::CONSOLE || destination_ == Destination::BOTH) {
+      std::clog << formatted << '\n';
+      std::clog.flush();
     }
-    return logger_;
-  }
-  void Logger::info(const std::string &msg)
-  {
-    getInstance().get()->info(msg);
-  }
-  void Logger::error(const std::string &msg)
-  {
-    getInstance().get()->error(msg);
-  }
-  void Logger::debug(const std::string &msg)
-  {
-    getInstance().get()->debug(msg);
+    if (configured_ && (destination_ == Destination::FILE || destination_ == Destination::BOTH)) {
+      file_ << formatted << '\n';
+      file_.flush();
+    }
   }
 
-  void Logger::warn(const std::string &msg)
+  void Logger::info(const std::string &message)
   {
-    getInstance().get()->warn(msg);
+    getInstance().write("INFO", message);
+  }
+
+  void Logger::error(const std::string &message)
+  {
+    getInstance().write("ERROR", message);
+  }
+
+  void Logger::debug(const std::string &message)
+  {
+    getInstance().write("DEBUG", message);
+  }
+
+  void Logger::warn(const std::string &message)
+  {
+    getInstance().write("WARN", message);
   }
 }

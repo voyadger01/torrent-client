@@ -5,13 +5,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(spdlog REQUIRED)
 find_package(Threads REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(Boost REQUIRED COMPONENTS filesystem)
 
 find_path(HTTPLIB_INCLUDE_DIR httplib.h REQUIRED)
-find_library(HTTPLIB_LIBRARY NAMES cpp-httplib REQUIRED)
 
 file(GLOB_RECURSE TORRENT_SOURCES CONFIGURE_DEPENDS
   src/*.cpp
@@ -32,11 +30,9 @@ target_include_directories(torrent_client_lib
 
 target_link_libraries(torrent_client_lib
   PUBLIC
-    spdlog::spdlog
     Threads::Threads
     OpenSSL::Crypto
     ${Boost_LIBRARIES}
-    ${HTTPLIB_LIBRARY}
 )
 
 target_compile_options(torrent_client_lib

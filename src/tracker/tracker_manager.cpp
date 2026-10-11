@@ -10,10 +10,10 @@ namespace torrent_client::tracker
 {
   Manager::Manager(const torrent::File &torrent, const std::string &peer_id):
     torrent_(torrent),
-    peer_id_(peer_id)
-  {
-    client_->set_peer_id(peer_id);
-  }
+    client_(std::make_unique< Client >(torrent.getAnnounce(), peer_id)),
+    peer_id_(peer_id),
+    last_interval_(0)
+  {}
 
   std::vector< Peer > Manager::get_peers()
   {
@@ -26,7 +26,8 @@ namespace torrent_client::tracker
 
     for (const auto &announce : announces) {
       client_->set_url(announce);
-      std::string info_hash_str(torrent_.getInfoHashBytes().begin(), torrent_.getInfoHashBytes().end());
+      const auto info_hash_bytes = torrent_.getInfoHashBytes();
+      const std::string info_hash_str(info_hash_bytes.begin(), info_hash_bytes.end());
       Responce responce;
       try {
         responce = client_->announce(info_hash_str, torrent_.getSize());
@@ -47,7 +48,8 @@ namespace torrent_client::tracker
       return get_peers();
     }
     Client client(last_successful_url_, peer_id_);
-    std::string info_hash_str(torrent_.getInfoHashBytes().begin(), torrent_.getInfoHashBytes().end());
+    const auto info_hash_bytes = torrent_.getInfoHashBytes();
+    const std::string info_hash_str(info_hash_bytes.begin(), info_hash_bytes.end());
     auto response = client.announce(info_hash_str, torrent_.getSize());
     last_interval_ = response.interval;
     return response.peers;

@@ -2,8 +2,10 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <iomanip>
 #include <ios>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -89,29 +91,117 @@ namespace torrent_client::torrent
 
   void File::validate() const
   {
-    if (!is_string(poles.at("announce"))) {
-      throw std::runtime_error("Announce must be string\n");
+    const auto announce = poles.find("announce");
+    if (announce == poles.end() || !is_string(announce->second)) {
+      throw std::runtime_error("Torrent announce must be a string");
     }
-    const auto &info = poles.at("info");
-    if (!is_dict(info)) {
-      throw std::runtime_error("Info must be dictionary\n");
+
+    const auto info_it = poles.find("info");
+    if (info_it == poles.end() || !is_dict(info_it->second)) {
+      throw std::runtime_error("Torrent info must be a dictionary");
     }
-    const auto &info_dict = std::get< std::map< std::string, bencode::Value > >(info.value);
-    if (!is_string(info_dict.at("name"))) {
-      throw std::runtime_error("Name must be string\n");
+    const auto &info = std::get< std::map< std::string, bencode::Value > >(info_it->second.value);
+
+    auto require = [&info](const std::string &key) -> const bencode::Value & {
+      const auto it = info.find(key);
+      if (it == info.end()) {
+        throw std::runtime_error("Missing required info key: " + key);
+      }
+      return it->second;
+    };
+
+    if (!is_string(require("name"))) {
+      throw std::runtime_error("Torrent name must be a string");
     }
-    if (!is_integer(info_dict.at("piece length"))) {
-      throw std::runtime_error("Piece length must be integer\n");
+    const auto &torrent_name = std::get< std::string >(require("name").value);
+    if (torrent_name.empty() || torrent_name == "." || torrent_name == ".."
+        || torrent_name.find('/') != std::string::npos || torrent_name.find('\\') != std::string::npos
+        || torrent_name.find('\0') != std::string::npos || torrent_name.find(':') != std::string::npos
+        || std::filesystem::path(torrent_name).is_absolute() || std::filesystem::path(torrent_name).has_root_name()) {
+      throw std::runtime_error("Unsafe torrent name");
     }
-    if (!is_string(info_dict.at("pieces"))) {
-      throw std::runtime_error("Pieces must be string\n");
+    if (!is_integer(require("piece length"))) {
+      throw std::runtime_error("Piece length must be an integer");
     }
-    if (isSingleFile()) {
-      if (!is_integer(info_dict.at("length"))) {
-        throw std::runtime_error("Length must be integer\n");
+    const int64_t piece_length = std::get< int64_t >(require("piece length").value);
+    if (piece_length <= 0) {
+      throw std::runtime_error("Piece length must be positive");
+    }
+    if (!is_string(require("pieces"))) {
+      throw std::runtime_error("Piece hashes must be a byte string");
+    }
+
+    const auto length_it = info.find("length");
+    const auto files_it = info.find("files");
+    if ((length_it == info.end()) == (files_it == info.end())) {
+      throw std::runtime_error("Torrent info must contain exactly one of 'length' or 'files'");
+    }
+
+    uint64_t total_size = 0;
+    if (length_it != info.end()) {
+      if (!is_integer(length_it->second)) {
+        throw std::runtime_error("File length must be an integer");
+      }
+      const int64_t length = std::get< int64_t >(length_it->second.value);
+      if (length < 0) {
+        throw std::runtime_error("File length cannot be negative");
+      }
+      total_size = static_cast< uint64_t >(length);
+    } else {
+      if (!is_list(files_it->second)) {
+        throw std::runtime_error("Multi-file 'files' must be a list");
+      }
+      const auto &files = std::get< std::vector< bencode::Value > >(files_it->second.value);
+      for (const auto &entry : files) {
+        if (!is_dict(entry)) {
+          throw std::runtime_error("Each file entry must be a dictionary");
+        }
+        const auto &file = std::get< std::map< std::string, bencode::Value > >(entry.value);
+        const auto file_length_it = file.find("length");
+        const auto path_it = file.find("path");
+        if (file_length_it == file.end() || !is_integer(file_length_it->second)) {
+          throw std::runtime_error("Each file entry must contain an integer length");
+        }
+        const int64_t length = std::get< int64_t >(file_length_it->second.value);
+        if (length < 0) {
+          throw std::runtime_error("File length cannot be negative");
+        }
+        if (static_cast< uint64_t >(length)
+            > static_cast< uint64_t >(std::numeric_limits< int64_t >::max()) - total_size) {
+          throw std::runtime_error("Total torrent size exceeds the supported range");
+        }
+        total_size += static_cast< uint64_t >(length);
+        if (path_it == file.end() || !is_list(path_it->second)) {
+          throw std::runtime_error("Each file entry must contain a path list");
+        }
+        const auto &path_parts = std::get< std::vector< bencode::Value > >(path_it->second.value);
+        if (path_parts.empty()) {
+          throw std::runtime_error("File path cannot be empty");
+        }
+        for (const auto &part : path_parts) {
+          if (!is_string(part)) {
+            throw std::runtime_error("File path components must be strings");
+          }
+          const auto &component = std::get< std::string >(part.value);
+          if (component.empty() || component == "." || component == ".." || component.find('/') != std::string::npos
+              || component.find('\\') != std::string::npos || component.find('\0') != std::string::npos
+              || component.find(':') != std::string::npos || std::filesystem::path(component).is_absolute()
+              || std::filesystem::path(component).has_root_name()) {
+            throw std::runtime_error("Unsafe file path component in torrent");
+          }
+        }
       }
     }
-    // один фиг не доделал валидацию
+
+    const auto &piece_hashes = std::get< std::string >(require("pieces").value);
+    if (piece_hashes.size() % 20 != 0) {
+      throw std::runtime_error("Piece hash data length must be divisible by 20");
+    }
+    const uint64_t expected_pieces = total_size / static_cast< uint64_t >(piece_length)
+                                     + (total_size % static_cast< uint64_t >(piece_length) != 0 ? 1 : 0);
+    if (piece_hashes.size() / 20 != expected_pieces) {
+      throw std::runtime_error("Piece hash count does not match torrent size and piece length");
+    }
   }
 
   File::File(const std::map< std::string, bencode::Value > &data, const std::string &rawInfoData):
@@ -256,6 +346,7 @@ namespace torrent_client::torrent
     if (filesIt == infoDict.end()) {
       return result;
     }
+    const std::string root_name = getName();
     try {
       auto filesList = std::get< std::vector< bencode::Value > >(filesIt->second.value);
       result.reserve(filesList.size());
@@ -266,6 +357,8 @@ namespace torrent_client::torrent
         auto pathIt = fileDict.find("path");
         if (pathIt != fileDict.end()) {
           auto pathList = std::get< std::vector< bencode::Value > >(pathIt->second.value);
+          fileInfo.path.reserve(pathList.size() + 1);
+          fileInfo.path.push_back(root_name);
           for (const auto &pathValue : pathList) {
             fileInfo.path.push_back(std::get< std::string >(pathValue.value));
           }

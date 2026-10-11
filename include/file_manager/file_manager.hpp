@@ -12,8 +12,9 @@ namespace torrent_client::file
   public:
     Manager(const torrent::File &torrent, const std::string &download_dir = ".");
     ~Manager();
-    void write_piece(int piece_index, int piece_length, const std::vector< uint8_t > &data);
-    void write_data(uint64_t offset, const std::vector< uint8_t > &data);
+    bool write_piece(int piece_index, int64_t piece_length, const std::vector< uint8_t > &data);
+    bool write_data(uint64_t offset, const std::vector< uint8_t > &data);
+    std::vector< uint8_t > read_data(uint64_t offset, size_t length);
     bool exists() const;
     uint64_t get_downloaded_size() const;
     bool is_piece_written(int piece_index, int piece_length) const;

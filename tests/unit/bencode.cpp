@@ -166,4 +166,42 @@ BOOST_AUTO_TEST_CASE(complex_nested_structure)
   BOOST_CHECK_EQUAL(std::get< std::string >(nested_dict.at("foo").value), "bar");
 }
 
+BOOST_AUTO_TEST_CASE(invalid_integer_negative_zero)
+{
+  Parser parser("i-0e");
+  BOOST_CHECK_THROW(parser.parse(), std::invalid_argument);
+}
+
+BOOST_AUTO_TEST_CASE(invalid_integer_trailing_characters)
+{
+  Parser parser("i12x3e");
+  BOOST_CHECK_THROW(parser.parse(), std::invalid_argument);
+}
+
+BOOST_AUTO_TEST_CASE(invalid_string_negative_length)
+{
+  Parser parser("-1:x");
+  BOOST_CHECK_THROW(parser.parse(), std::invalid_argument);
+}
+
+BOOST_AUTO_TEST_CASE(invalid_string_length_overflow)
+{
+  Parser parser("999999999999999999999999999999999999999999999999999999999999999999999999999999:");
+  BOOST_CHECK_THROW(parser.parse(), std::invalid_argument);
+}
+
+BOOST_AUTO_TEST_CASE(binary_string_preserves_null_bytes)
+{
+  Parser parser(std::string("3:a\0b", 5));
+  const auto parsed = parser.parse();
+  BOOST_CHECK_EQUAL(std::get< std::string >(parsed.value).size(), 3);
+  BOOST_CHECK_EQUAL(std::get< std::string >(parsed.value)[1], '\0');
+}
+
+BOOST_AUTO_TEST_CASE(root_dictionary_rejects_trailing_data)
+{
+  Parser parser;
+  BOOST_CHECK_THROW(parser.parse("degarbage"), std::invalid_argument);
+}
+
 BOOST_AUTO_TEST_SUITE_END()

@@ -2,6 +2,7 @@
 #define PEER_CONNECTION_HPP
 
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <string>
 #include <vector>
@@ -19,11 +20,13 @@ namespace torrent_client::peer
     std::string peer_id_;
     std::string remote_peer_id_;
     std::string info_hash_;
+    int total_pieces_;
 
     boost::asio::ip::tcp::socket socket_;
     boost::asio::ip::tcp::endpoint endpoint_;
 
     enum class State { Disconnected, Connecting, Connected, Handshaking, Ready, Error };
+    static constexpr uint32_t MAX_MESSAGE_LENGTH = 16 * 1024 * 1024;
     State state_;
 
     bool choked_;
@@ -36,6 +39,8 @@ namespace torrent_client::peer
     uint8_t message_id_;
     int numeric_peer_id_;
     std::shared_ptr< boost::asio::steady_timer > keepalive_timer_;
+    std::deque< std::shared_ptr< std::vector< uint8_t > > > outgoing_messages_;
+    bool write_in_progress_ = false;
     std::vector< bool > bitfield_;
 
     std::function< void(const std::vector< bool > &) > on_bitfield_;
@@ -73,10 +78,13 @@ namespace torrent_client::peer
     void handle_message();
 
     void send_message(uint8_t message_id, const std::vector< uint8_t > &payload);
+    void enqueue_write(const std::shared_ptr< std::vector< uint8_t > > &message);
+    void write_next_message();
 
   public:
     Connection(boost::asio::io_context &io_context, const tracker::Peer &peer, const std::string &info_hash,
-               int numeric_peer_id, const std::string &peer_id = tracker::utils::generate_peer_id());
+               int numeric_peer_id, const std::string &peer_id = tracker::utils::generate_peer_id(),
+               int total_pieces = -1);
     void start();
     void stop();
 

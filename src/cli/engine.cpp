@@ -7,6 +7,7 @@
 #include <iostream>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include "torrent/download_stats.hpp"
@@ -98,7 +99,21 @@ namespace torrent_client::cli
         if ((arg == "-d" || arg == "--download-dir") && i + 1 < argc) {
           download_dir = argv[++i];
         } else if ((arg == "-m" || arg == "--max-peers") && i + 1 < argc) {
-          max_peers = std::stoi(argv[++i]);
+          try {
+            const std::string value = argv[++i];
+            size_t parsed_chars = 0;
+            max_peers = std::stoi(value, &parsed_chars);
+            if (parsed_chars != value.size()) {
+              throw std::invalid_argument("trailing characters");
+            }
+          } catch (const std::exception &) {
+            std::cerr << "Invalid max peer count\n";
+            return 1;
+          }
+          if (max_peers <= 0) {
+            std::cerr << "Max peer count must be positive\n";
+            return 1;
+          }
         } else if (i == 2 && argc > 2) {
           continue;
         } else {

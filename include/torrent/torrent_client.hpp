@@ -71,6 +71,7 @@ namespace torrent_client::torrent
     void add_peer_context(int peer_id, const tracker::Peer &peer, std::shared_ptr< peer::Connection > conn);
     void refill_peers_if_needed();
     void remove_peer(int peer_id);
+    void remove_peer_now(int peer_id);
 
     void schedule_stats_update();
     void schedule_timeout_check();
@@ -136,7 +137,7 @@ namespace torrent_client::torrent
     int next_peer_id_ = 0;
     std::vector< tracker::Peer > pending_peers_;
 
-    Stats stats_;
+    Stats stats_{};
     std::chrono::steady_clock::time_point stats_start_time_;
     uint64_t previous_downloaded_bytes_ = 0;
     std::chrono::steady_clock::time_point previous_stats_time_;

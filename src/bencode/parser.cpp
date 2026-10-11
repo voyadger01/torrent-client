@@ -1,8 +1,11 @@
 #include "bencode/parser.hpp"
 #include <cctype>
+#include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include "bencode/value.hpp"
 
 namespace torrent_client::bencode
@@ -20,22 +23,73 @@ namespace torrent_client::bencode
 
   Value Parser::parse_integer()
   {
-    pos++;
-    if (pos + 1 < data.size() && data[pos] == '0' && std::isdigit(data[pos + 1])) {
-      throw std::invalid_argument("Zero leading\n");
+    ++pos;
+    const size_t end = data.find('e', pos);
+    if (end == std::string::npos) {
+      throw std::invalid_argument("Unterminated bencode integer");
     }
-    return Value{std::stoll(read_until('e'))};
+    if (end == pos) {
+      throw std::invalid_argument("Empty bencode integer");
+    }
+
+    const std::string token = data.substr(pos, end - pos);
+    const size_t first_digit = token.front() == '-' ? 1 : 0;
+    if (first_digit == token.size()) {
+      throw std::invalid_argument("Invalid bencode integer");
+    }
+    for (size_t i = first_digit; i < token.size(); ++i) {
+      if (!std::isdigit(static_cast< unsigned char >(token[i]))) {
+        throw std::invalid_argument("Invalid character in bencode integer");
+      }
+    }
+    if ((token[first_digit] == '0' && token.size() - first_digit > 1) || token == "-0") {
+      throw std::invalid_argument("Non-canonical bencode integer");
+    }
+
+    int64_t value = 0;
+    const char *begin = token.data();
+    const char *finish = begin + token.size();
+    const auto result = std::from_chars(begin, finish, value);
+    if (result.ec != std::errc{} || result.ptr != finish) {
+      throw std::invalid_argument("Bencode integer is out of range");
+    }
+    pos = end + 1;
+    return Value{value};
   }
 
   Value Parser::parse_string()
   {
-    size_t length = std::stoll(read_until(':'));
-    if (pos + length > data.size()) {
-      throw std::invalid_argument("Provided length != length of string\n");
+    const size_t colon = data.find(':', pos);
+    if (colon == std::string::npos) {
+      throw std::invalid_argument("Missing ':' in bencode string length");
+    }
+    if (colon == pos) {
+      throw std::invalid_argument("Empty bencode string length");
+    }
+
+    const std::string token = data.substr(pos, colon - pos);
+    for (unsigned char c : token) {
+      if (!std::isdigit(c)) {
+        throw std::invalid_argument("Invalid bencode string length");
+      }
+    }
+    if (token.size() > 1 && token.front() == '0') {
+      throw std::invalid_argument("Non-canonical bencode string length");
+    }
+
+    size_t length = 0;
+    const auto conversion = std::from_chars(token.data(), token.data() + token.size(), length);
+    if (conversion.ec != std::errc{} || conversion.ptr != token.data() + token.size()) {
+      throw std::invalid_argument("Bencode string length is out of range");
+    }
+
+    pos = colon + 1;
+    if (length > data.size() - pos) {
+      throw std::invalid_argument("Bencode string length exceeds remaining data");
     }
     std::string str = data.substr(pos, length);
     pos += length;
-    return Value{str};
+    return Value{std::move(str)};
   }
 
   Value Parser::parse_list()
@@ -74,7 +128,9 @@ namespace torrent_client::bencode
       if (is_root && key == "info") {
         info_end = pos;
       }
-      dict[key] = value;
+      if (!dict.emplace(key, std::move(value)).second) {
+        throw std::invalid_argument("Duplicate bencode dictionary key: " + key);
+      }
     }
     if (pos >= data.size()) {
       throw std::invalid_argument("Unclosed dictionary in bencode\n");
@@ -180,7 +236,11 @@ namespace torrent_client::bencode
       throw std::invalid_argument("Root is not a dictionary\n");
     }
 
-    return parse_dictionary(true);
+    Value root = parse_dictionary(true);
+    if (pos != data.size()) {
+      throw std::invalid_argument("Trailing data after bencode root dictionary");
+    }
+    return root;
   }
 
   Value Parser::parse_root()
@@ -191,7 +251,11 @@ namespace torrent_client::bencode
     if (data[pos] != 'd') {
       throw std::invalid_argument("Root is not a dictionary\n");
     }
-    return parse_dictionary(true);
+    Value root = parse_dictionary(true);
+    if (pos != data.size()) {
+      throw std::invalid_argument("Trailing data after bencode root dictionary");
+    }
+    return root;
   }
 
   std::string Parser::getData() const noexcept

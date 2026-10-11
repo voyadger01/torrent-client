@@ -1,9 +1,13 @@
-find_package(Boost CONFIG REQUIRED COMPONENTS unit_test_framework)
+find_package(Boost REQUIRED COMPONENTS unit_test_framework)
 
 add_executable(run_tests
   boost_main.cpp
   unit/bencode.cpp
   unit/torrent.cpp
+  unit/piece_manager.cpp
+  unit/file_manager.cpp
+  unit/tracker.cpp
+  unit/logger.cpp
 )
 
 target_link_libraries(run_tests

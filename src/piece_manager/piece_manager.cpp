@@ -1,5 +1,6 @@
 #include "piece_manager/piece_manager.hpp"
 #include <algorithm>
+#include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -17,25 +18,55 @@ namespace torrent_client::piece
 {
   BlockInfo Manager::get_next_block()
   {
+    std::lock_guard< std::mutex > lock(mutex_);
     if (complete_ || peers_.empty()) {
-      return BlockInfo(-1, 0, 0, false, false, {});
+      return BlockInfo{-1, 0, 0, false, false, {}};
     }
-    int piece_index = select_new_piece();
-    if (piece_index < 0) {
-      return BlockInfo(-1, 0, 0, false, false, {});
+
+    const int piece_index = select_new_piece();
+    return reserve_next_block(piece_index);
+  }
+
+  BlockInfo Manager::get_next_block(const std::vector< bool > &peer_bitfield)
+  {
+    std::lock_guard< std::mutex > lock(mutex_);
+    if (complete_) {
+      return BlockInfo{-1, 0, 0, false, false, {}};
     }
-    BlockInfo block = select_next_block_in_piece(piece_index);
-    if (block.piece_index < 0) {
-      return BlockInfo(-1, 0, 0, false, false, {});
-    }
-    PieceInfo &piece = pieces_[piece_index];
-    for (auto &b : piece.blocks) {
-      if (b.offset == block.offset && b.length == block.length) {
-        b.requested = true;
-        break;
+
+    std::vector< int > candidates;
+    candidates.reserve(total_pieces_);
+    for (int i = 0; i < total_pieces_; ++i) {
+      if (i < static_cast< int >(peer_bitfield.size()) && peer_bitfield[i]
+          && pieces_[i].state != PieceInfo::State::Complete) {
+        candidates.push_back(i);
       }
     }
-    return block;
+
+    if (strategy_ == SelectionStrategy::RANDOM) {
+      std::random_device rd;
+      std::mt19937 gen(rd());
+      std::shuffle(candidates.begin(), candidates.end(), gen);
+    } else if (strategy_ == SelectionStrategy::RAREST_FIRST) {
+      const auto rarity = count_piece_rarity();
+      std::stable_sort(candidates.begin(), candidates.end(), [&rarity](int a, int b) {
+        const auto rarity_a = rarity.find(a);
+        const auto rarity_b = rarity.find(b);
+        const int count_a = rarity_a == rarity.end() ? 0 : rarity_a->second;
+        const int count_b = rarity_b == rarity.end() ? 0 : rarity_b->second;
+        return count_a < count_b;
+      });
+    }
+
+    for (const int piece_index : candidates) {
+      if (is_piece_downloadable_for_peer(piece_index, peer_bitfield)) {
+        auto block = reserve_next_block(piece_index);
+        if (block.piece_index >= 0) {
+          return block;
+        }
+      }
+    }
+    return BlockInfo{-1, 0, 0, false, false, {}};
   }
 
   void Manager::receive_block(int piece_index, int offset, const std::vector< uint8_t > &data)
@@ -63,18 +94,28 @@ namespace torrent_client::piece
       }
 
       if (it->received) {
-        log::Logger::error("Block already received: piece " + std::to_string(piece_index) + " offset "
-                           + std::to_string(offset));
+        log::Logger::warn("Ignoring duplicate block: piece " + std::to_string(piece_index) + " offset "
+                          + std::to_string(offset));
+        return;
+      }
+      if (!it->requested) {
+        log::Logger::warn("Ignoring unrequested block: piece " + std::to_string(piece_index) + " offset "
+                          + std::to_string(offset));
+        return;
+      }
+      if (data.size() != static_cast< size_t >(it->length)) {
+        it->requested = false;
+        log::Logger::warn("Ignoring block with unexpected length for piece " + std::to_string(piece_index));
         return;
       }
 
       it->data = data;
       it->received = true;
+      it->requested = false;
       piece.received_blocks++;
       total_bytes_downloaded_ += data.size();
 
       if (piece.received_blocks == piece.total_blocks) {
-        piece.state = PieceInfo::State::Complete;
         piece_completed = true;
       }
     }
@@ -119,7 +160,7 @@ namespace torrent_client::piece
       return false;
     }
     const auto &piece = pieces_[piece_index];
-    if (piece.state != PieceInfo::State::Complete) {
+    if (piece.total_blocks == 0 || piece.received_blocks != piece.total_blocks) {
       return false;
     }
 
@@ -153,7 +194,6 @@ namespace torrent_client::piece
   {
     bool call_piece_completed = false;
     bool call_on_complete = false;
-    double prog = 0.0;
 
     {
       std::lock_guard< std::mutex > lock(mutex_);
@@ -161,6 +201,9 @@ namespace torrent_client::piece
         return;
       }
       auto &piece = pieces_[piece_index];
+      if (piece.state == PieceInfo::State::Complete) {
+        return;
+      }
       piece.state = PieceInfo::State::Complete;
       log::Logger::info("Piece " + std::to_string(piece_index) + " marked as complete");
 
@@ -172,7 +215,6 @@ namespace torrent_client::piece
           completed++;
         }
       }
-      prog = (static_cast< double >(completed) / total_pieces_) * 100.0;
 
       if (completed == total_pieces_) {
         complete_ = true;
@@ -185,9 +227,9 @@ namespace torrent_client::piece
       on_piece_completed_(piece_index);
     }
     if (on_progress_) {
-      on_progress_(prog);
+      on_progress_(progress());
     }
-    if (call_on_complete && on_complete_) {
+    if (call_on_complete && is_complete() && on_complete_) {
       on_complete_();
     }
   }
@@ -205,6 +247,7 @@ namespace torrent_client::piece
         return;
       }
       piece.state = PieceInfo::State::Corrupted;
+      complete_ = false;
       piece.received_blocks = 0;
       for (auto &block : piece.blocks) {
         block.requested = false;
@@ -224,7 +267,8 @@ namespace torrent_client::piece
     std::lock_guard< std::mutex > lock(mutex_);
 
     auto &peer = peers_[peer_id];
-    peer.bitfield = bitfield;
+    peer.bitfield.assign(static_cast< size_t >(total_pieces_), false);
+    std::copy_n(bitfield.begin(), std::min(bitfield.size(), peer.bitfield.size()), peer.bitfield.begin());
     peer.active = true;
   }
 
@@ -232,11 +276,14 @@ namespace torrent_client::piece
   {
     std::lock_guard< std::mutex > lock(mutex_);
 
-    auto &peer = peers_[peer_id];
-    if (piece_index >= static_cast< int >(peer.bitfield.size())) {
-      peer.bitfield.resize(piece_index + 1, false);
+    if (piece_index < 0 || piece_index >= total_pieces_) {
+      return;
     }
-    peer.bitfield[piece_index] = true;
+    auto &peer = peers_[peer_id];
+    if (peer.bitfield.size() != static_cast< size_t >(total_pieces_)) {
+      peer.bitfield.resize(static_cast< size_t >(total_pieces_), false);
+    }
+    peer.bitfield[static_cast< size_t >(piece_index)] = true;
     peer.active = true;
   }
 
@@ -270,6 +317,64 @@ namespace torrent_client::piece
       }
     }
     return completed;
+  }
+
+  std::vector< int > Manager::get_saved_completed_pieces() const
+  {
+    std::lock_guard< std::mutex > lock(mutex_);
+    std::vector< int > candidates;
+    for (int i = 0; i < static_cast< int >(resume_candidates_.size()); ++i) {
+      if (resume_candidates_[static_cast< size_t >(i)]) {
+        candidates.push_back(i);
+      }
+    }
+    return candidates;
+  }
+
+  bool Manager::restore_piece_data(int piece_index, const std::vector< uint8_t > &data)
+  {
+    {
+      std::lock_guard< std::mutex > lock(mutex_);
+      if (piece_index < 0 || piece_index >= total_pieces_) {
+        return false;
+      }
+      PieceInfo &piece = pieces_[static_cast< size_t >(piece_index)];
+      size_t expected_size = 0;
+      for (const auto &block : piece.blocks) {
+        expected_size += static_cast< size_t >(block.length);
+      }
+      if (data.size() != expected_size || expected_size == 0) {
+        piece.state = PieceInfo::State::Missing;
+        piece.received_blocks = 0;
+        for (auto &block : piece.blocks) {
+          block.requested = false;
+          block.received = false;
+          block.data.clear();
+        }
+        resume_candidates_[static_cast< size_t >(piece_index)] = false;
+        return false;
+      }
+
+      size_t offset = 0;
+      for (auto &block : piece.blocks) {
+        const size_t block_size = static_cast< size_t >(block.length);
+        block.data.assign(data.begin() + static_cast< std::ptrdiff_t >(offset),
+                          data.begin() + static_cast< std::ptrdiff_t >(offset + block_size));
+        block.requested = false;
+        block.received = true;
+        offset += block_size;
+      }
+      piece.received_blocks = piece.total_blocks;
+      piece.state = PieceInfo::State::Downloading;
+      resume_candidates_[static_cast< size_t >(piece_index)] = false;
+    }
+
+    if (verify_piece(piece_index)) {
+      mark_piece_complete(piece_index);
+      return true;
+    }
+    mark_piece_corrupted(piece_index);
+    return false;
   }
 
   std::vector< bool > Manager::get_bitfield() const
@@ -311,11 +416,11 @@ namespace torrent_client::piece
     for (int i = 0; i < static_cast< int >(pieces_.size()); ++i) {
       const auto &piece = pieces_[i];
       if (piece.state == PieceInfo::State::Complete) {
-        int piece_size = piece_length_;
+        int64_t piece_size = piece_length_;
         if (i == total_pieces_ - 1) {
-          piece_size = total_size_ - (total_pieces_ - 1) * piece_length_;
+          piece_size = total_size_ - static_cast< int64_t >(total_pieces_ - 1) * piece_length_;
         }
-        bytes += piece_size;
+        bytes += static_cast< size_t >(piece_size);
       }
     }
     return bytes;
@@ -326,7 +431,7 @@ namespace torrent_client::piece
     std::lock_guard< std::mutex > lock(mutex_);
 
     if (total_pieces_ == 0) {
-      return 0.0;
+      return complete_ ? 100.0 : 0.0;
     }
 
     int completed = 0;
@@ -368,31 +473,54 @@ namespace torrent_client::piece
 
   void Manager::load_state(const std::string &filename)
   {
-    std::lock_guard< std::mutex > lock(mutex_);
     std::ifstream file(filename, std::ios::binary);
     if (!file) {
-      log::Logger::error("No state file found");
+      log::Logger::info("No state file found");
       return;
     }
+
     int32_t num_pieces = 0;
     file.read(reinterpret_cast< char * >(&num_pieces), sizeof(num_pieces));
-    if (num_pieces != total_pieces_) {
-      log::Logger::error("State file has different number of pieces");
+    if (!file || num_pieces != total_pieces_) {
+      log::Logger::warn("Ignoring invalid state file (piece count mismatch or truncated header)");
       return;
     }
+
+    std::vector< uint8_t > saved_states(static_cast< size_t >(total_pieces_), 0);
+    std::vector< int32_t > saved_received(static_cast< size_t >(total_pieces_), 0);
     for (int i = 0; i < total_pieces_; ++i) {
-      uint8_t state_byte = 0;
-      file.read(reinterpret_cast< char * >(&state_byte), sizeof(state_byte));
-      pieces_[i].state = static_cast< PieceInfo::State >(state_byte);
-      int32_t received_blocks = 0;
-      file.read(reinterpret_cast< char * >(&received_blocks), sizeof(received_blocks));
-      pieces_[i].received_blocks = received_blocks;
+      file.read(reinterpret_cast< char * >(&saved_states[static_cast< size_t >(i)]), sizeof(uint8_t));
+      file.read(reinterpret_cast< char * >(&saved_received[static_cast< size_t >(i)]), sizeof(int32_t));
+      if (!file) {
+        log::Logger::warn("Ignoring truncated state file");
+        return;
+      }
+      if (saved_states[static_cast< size_t >(i)] > static_cast< uint8_t >(PieceInfo::State::Corrupted)
+          || saved_received[static_cast< size_t >(i)] < 0) {
+        log::Logger::warn("Ignoring invalid state file contents");
+        return;
+      }
+    }
+    int64_t saved_downloaded_bytes = 0;
+    file.read(reinterpret_cast< char * >(&saved_downloaded_bytes), sizeof(saved_downloaded_bytes));
+    if (!file || saved_downloaded_bytes < 0) {
+      log::Logger::warn("Ignoring truncated or invalid state file footer");
+      return;
+    }
+
+    std::lock_guard< std::mutex > lock(mutex_);
+    complete_ = total_pieces_ == 0;
+    total_bytes_downloaded_ = 0;
+    resume_candidates_.assign(static_cast< size_t >(total_pieces_), false);
+    for (int i = 0; i < total_pieces_; ++i) {
+      const size_t index = static_cast< size_t >(i);
+
+      resume_candidates_[index] = saved_states[index] == static_cast< uint8_t >(PieceInfo::State::Complete);
+      pieces_[index].state = PieceInfo::State::Missing;
+      pieces_[index].received_blocks = 0;
       initialize_blocks(i);
     }
-    int64_t downloaded_bytes = 0;
-    file.read(reinterpret_cast< char * >(&downloaded_bytes), sizeof(downloaded_bytes));
-    total_bytes_downloaded_ = downloaded_bytes;
-    log::Logger::info("State loaded from " + filename);
+    log::Logger::info("State loaded; verifying completed pieces against downloaded files");
   }
 
   void Manager::set_on_piece_completed(std::function< void(int) > callback)
@@ -423,7 +551,8 @@ namespace torrent_client::piece
 
   void Manager::initialize_pieces()
   {
-    pieces_.resize(total_pieces_);
+    pieces_.resize(static_cast< size_t >(total_pieces_));
+    resume_candidates_.assign(static_cast< size_t >(total_pieces_), false);
     for (int i = 0; i < total_pieces_; i++) {
       pieces_[i].state = PieceInfo::State::Missing;
       pieces_[i].received_blocks = 0;
@@ -441,22 +570,24 @@ namespace torrent_client::piece
     PieceInfo &piece = pieces_[piece_index];
     piece.blocks.clear();
 
-    int piece_size = piece_length_;
+    int64_t piece_size_64 = piece_length_;
     if (piece_index == total_pieces_ - 1) {
-      piece_size = total_size_ - (total_pieces_ - 1) * piece_length_;
+      piece_size_64 = total_size_ - static_cast< int64_t >(total_pieces_ - 1) * piece_length_;
     }
+    const int piece_size = static_cast< int >(piece_size_64);
 
     if (piece_size <= 0) {
       log::Logger::error("Invalid piece size for piece " + std::to_string(piece_index));
       return;
     }
     int total_blocks = 0;
-    for (int offset = 0; offset < piece_size; offset += block_size_) {
-      int block_len = std::min(block_size_, piece_size - offset);
+    for (int64_t offset = 0; offset < piece_size; offset += block_size_) {
+      const int block_offset = static_cast< int >(offset);
+      const int block_len = static_cast< int >(std::min< int64_t >(block_size_, piece_size - offset));
 
       BlockInfo block;
       block.piece_index = piece_index;
-      block.offset = offset;
+      block.offset = block_offset;
       block.length = block_len;
       block.requested = false;
       block.received = false;
@@ -546,6 +677,41 @@ namespace torrent_client::piece
     return BlockInfo{-1, 0, 0, false, false, {}};
   }
 
+  BlockInfo Manager::reserve_next_block(int piece_index)
+  {
+    if (piece_index < 0 || piece_index >= total_pieces_) {
+      return BlockInfo{-1, 0, 0, false, false, {}};
+    }
+    BlockInfo block = select_next_block_in_piece(piece_index);
+    if (block.piece_index < 0) {
+      return block;
+    }
+    PieceInfo &piece = pieces_[piece_index];
+    for (auto &candidate : piece.blocks) {
+      if (candidate.offset == block.offset && candidate.length == block.length) {
+        candidate.requested = true;
+        piece.state = PieceInfo::State::Downloading;
+        break;
+      }
+    }
+    return block;
+  }
+
+  bool Manager::is_piece_downloadable_for_peer(int piece_index, const std::vector< bool > &bitfield) const
+  {
+    if (piece_index < 0 || piece_index >= total_pieces_ || piece_index >= static_cast< int >(bitfield.size())
+        || !bitfield[static_cast< size_t >(piece_index)]) {
+      return false;
+    }
+    const PieceInfo &piece = pieces_[piece_index];
+    if (piece.state == PieceInfo::State::Complete) {
+      return false;
+    }
+    return std::any_of(piece.blocks.begin(), piece.blocks.end(), [](const BlockInfo &block) {
+      return !block.requested && !block.received;
+    });
+  }
+
   bool Manager::is_piece_downloadable(int piece_index) const
   {
     if (piece_index < 0 || piece_index >= total_pieces_) {
@@ -555,18 +721,16 @@ namespace torrent_client::piece
     if (piece.state == PieceInfo::State::Complete) {
       return false;
     }
-    if (piece.state == PieceInfo::State::Downloading) {
+    const bool has_unrequested_block =
+        std::any_of(piece.blocks.begin(), piece.blocks.end(), [](const BlockInfo &block) {
+          return !block.requested && !block.received;
+        });
+    if (!has_unrequested_block) {
       return false;
-    }
-    if (piece.state == PieceInfo::State::Corrupted) {
-      return true;
     }
 
     for (const auto &[peer_id, peer] : peers_) {
-      if (!peer.active) {
-        continue;
-      }
-      if (piece_index < static_cast< int >(peer.bitfield.size()) && peer.bitfield[piece_index]) {
+      if (peer.active && piece_index < static_cast< int >(peer.bitfield.size()) && peer.bitfield[piece_index]) {
         return true;
       }
     }

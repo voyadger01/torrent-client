@@ -1,4 +1,5 @@
 #include "peer_connection/peer_connection.hpp"
+#include <limits>
 #include <string>
 #include <boost/asio/io_context.hpp>
 #include "log/logger.hpp"
@@ -15,6 +16,8 @@ namespace torrent_client::peer
       }
     }
     state_ = State::Disconnected;
+    outgoing_messages_.clear();
+    write_in_progress_ = false;
   }
 
   void Connection::send_handshake()
@@ -22,9 +25,9 @@ namespace torrent_client::peer
     state_ = State::Handshaking;
 
     log::Logger::info("Sending handshake");
-    std::vector< uint8_t > handshake = make_handshake();
-    boost::asio::async_write(socket_, boost::asio::buffer(handshake),
-                             [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
+    auto handshake = std::make_shared< std::vector< uint8_t > >(make_handshake());
+    boost::asio::async_write(socket_, boost::asio::buffer(*handshake),
+                             [self = shared_from_this(), handshake](const boost::system::error_code &ec, size_t) {
                                if (!ec) {
                                  log::Logger::info("Handshake sent");
                                  self->read_handshake_response();
@@ -60,10 +63,13 @@ namespace torrent_client::peer
                               if (!ec) {
                                 if (!self->validate_handshake(self->buffer_, bytes_read)) {
                                   log::Logger::error("Bad handshake peer response");
+                                  self->close_socket();
                                   if (self->on_error_) {
-                                    self->on_error_(self->numeric_peer_id_, "");
+                                    self->on_error_(self->numeric_peer_id_, "Invalid peer handshake");
                                   }
+                                  return;
                                 }
+                                self->remote_peer_id_.assign(self->buffer_.begin() + 48, self->buffer_.begin() + 68);
                                 self->state_ = State::Ready;
                                 self->start_keepalive_timer();
                                 self->read_loop();
@@ -176,17 +182,23 @@ namespace torrent_client::peer
 
   void Connection::handle_have(const std::vector< uint8_t > &payload)
   {
-    if (payload.size() < 4) {
-      log::Logger::error("Payload too small");
+    if (payload.size() != 4) {
+      log::Logger::error("Invalid HAVE payload length");
       return;
     }
-    int piece_index = 0;
-    std::memcpy(&piece_index, payload.data(), 4);
-    piece_index = ntohl(piece_index);
-    if (piece_index >= static_cast< int >(bitfield_.size())) {
-      bitfield_.resize(piece_index, false);
+    uint32_t network_index = 0;
+    std::memcpy(&network_index, payload.data(), sizeof(network_index));
+    const uint32_t raw_index = ntohl(network_index);
+    if (raw_index > static_cast< uint32_t >(std::numeric_limits< int >::max())
+        || (total_pieces_ >= 0 && raw_index >= static_cast< uint32_t >(total_pieces_))) {
+      log::Logger::warn("Ignoring out-of-range HAVE piece index");
+      return;
     }
-    bitfield_[piece_index] = true;
+    const int piece_index = static_cast< int >(raw_index);
+    if (bitfield_.size() <= raw_index) {
+      bitfield_.resize(static_cast< size_t >(raw_index) + 1, false);
+    }
+    bitfield_[raw_index] = true;
     log::Logger::info("Peer has piece " + std::to_string(piece_index));
     if (on_have_) {
       on_have_(piece_index);
@@ -195,6 +207,16 @@ namespace torrent_client::peer
 
   void Connection::handle_bitfield(const std::vector< uint8_t > &payload)
   {
+    if (total_pieces_ >= 0) {
+      const size_t expected_size = (static_cast< size_t >(total_pieces_) + 7) / 8;
+      if (payload.size() != expected_size) {
+        log::Logger::error("Peer bitfield size does not match torrent piece count");
+        if (on_error_) {
+          on_error_(numeric_peer_id_, "Invalid peer bitfield size");
+        }
+        return;
+      }
+    }
     bitfield_.clear();
     bitfield_.reserve(payload.size() * 8);
     for (uint8_t byte : payload) {
@@ -202,7 +224,10 @@ namespace torrent_client::peer
         bitfield_.push_back((byte >> i) & 1);
       }
     }
-    int count = std::count(bitfield_.begin(), bitfield_.end(), true);
+    if (total_pieces_ >= 0 && bitfield_.size() > static_cast< size_t >(total_pieces_)) {
+      bitfield_.resize(static_cast< size_t >(total_pieces_));
+    }
+    int count = static_cast< int >(std::count(bitfield_.begin(), bitfield_.end(), true));
     log::Logger::info("Bitfield received: " + std::to_string(bitfield_.size()) + " pieces, " + std::to_string(count)
                       + " available");
     if (on_bitfield_) {
@@ -259,6 +284,14 @@ namespace torrent_client::peer
   void Connection::on_length_received()
   {
     message_length_ = ntohl(message_length_);
+    if (message_length_ > MAX_MESSAGE_LENGTH) {
+      log::Logger::error("Peer message exceeds maximum allowed length");
+      close_socket();
+      if (on_error_) {
+        on_error_(numeric_peer_id_, "Peer message too large");
+      }
+      return;
+    }
     if (message_length_ == 0) {
       read_loop();
       return;
@@ -308,33 +341,61 @@ namespace torrent_client::peer
       log::Logger::error("Wrong state for sending message");
       return;
     }
+    if (payload.size() >= MAX_MESSAGE_LENGTH) {
+      log::Logger::error("Outgoing peer message exceeds maximum allowed length");
+      return;
+    }
 
-    std::vector< uint8_t > message;
-    message.reserve(5 + payload.size());
-    uint32_t length = htonl(payload.size() + 1);
-    message.insert(message.end(), reinterpret_cast< const uint8_t * >(&length),
-                   reinterpret_cast< const uint8_t * >(&length) + 4);
-    message.push_back(message_id);
-    message.insert(message.end(), payload.begin(), payload.end());
+    auto message = std::make_shared< std::vector< uint8_t > >();
+    message->reserve(5 + payload.size());
+    const uint32_t length = htonl(static_cast< uint32_t >(payload.size() + 1));
+    message->insert(message->end(), reinterpret_cast< const uint8_t * >(&length),
+                    reinterpret_cast< const uint8_t * >(&length) + 4);
+    message->push_back(message_id);
+    message->insert(message->end(), payload.begin(), payload.end());
+    enqueue_write(message);
+  }
 
-    boost::asio::async_write(socket_, boost::asio::buffer(message),
-                             [self = shared_from_this(), message_id](const boost::system::error_code &ec, size_t) {
+  void Connection::enqueue_write(const std::shared_ptr< std::vector< uint8_t > > &message)
+  {
+    outgoing_messages_.push_back(message);
+    if (!write_in_progress_) {
+      write_next_message();
+    }
+  }
+
+  void Connection::write_next_message()
+  {
+    if (outgoing_messages_.empty() || !socket_.is_open()) {
+      write_in_progress_ = false;
+      return;
+    }
+    write_in_progress_ = true;
+    const auto message = outgoing_messages_.front();
+    boost::asio::async_write(socket_, boost::asio::buffer(*message),
+                             [self = shared_from_this(), message](const boost::system::error_code &ec, size_t) {
+                               if (!self->outgoing_messages_.empty() && self->outgoing_messages_.front() == message) {
+                                 self->outgoing_messages_.pop_front();
+                               }
+                               self->write_in_progress_ = false;
                                if (ec) {
-                                 log::Logger::error("Send message " + std::to_string(message_id)
-                                                    + "failed: " + ec.message());
+                                 log::Logger::error("Peer message write failed: " + ec.message());
                                  self->close_socket();
                                  if (self->on_disconnect_) {
                                    self->on_disconnect_();
                                  }
+                                 return;
                                }
+                               self->write_next_message();
                              });
   }
 
   Connection::Connection(boost::asio::io_context &io_context, const tracker::Peer &peer, const std::string &info_hash,
-                         int numeric_peer_id, const std::string &peer_id):
+                         int numeric_peer_id, const std::string &peer_id, int total_pieces):
     io_context_(io_context),
     peer_id_(peer_id),
     info_hash_(info_hash),
+    total_pieces_(total_pieces),
     socket_(io_context),
     state_(State::Disconnected),
     choked_(true),
@@ -343,8 +404,11 @@ namespace torrent_client::peer
     peer_interested_(false),
     numeric_peer_id_(numeric_peer_id)
   {
+    if (info_hash_.size() != 20 || peer_id_.size() != 20) {
+      throw std::invalid_argument("Info hash and peer ID must contain exactly 20 bytes");
+    }
     boost::system::error_code ec;
-    auto address = boost::asio::ip::make_address(peer.ip);
+    auto address = boost::asio::ip::make_address(peer.ip, ec);
     if (ec) {
       throw std::runtime_error("Invalid IP address: " + peer.ip);
     }
@@ -408,10 +472,10 @@ namespace torrent_client::peer
       return;
     }
     interested_ = false;
-    send_message(2, std::vector< uint8_t >{});
+    send_message(3, std::vector< uint8_t >{});
   }
 
-  void Connection::request_block(int piece_index, int offset, int length) // вынести логику
+  void Connection::request_block(int piece_index, int offset, int length)
   {
     if (state_ != State::Ready) {
       log::Logger::error("Wrong state for interested");
@@ -422,13 +486,13 @@ namespace torrent_client::peer
       return;
     }
     std::vector< uint8_t > payload(12);
-    uint32_t idx = ntohl(piece_index);
+    uint32_t idx = htonl(static_cast< uint32_t >(piece_index));
     std::memcpy(payload.data(), &idx, 4);
 
-    uint32_t off = ntohl(offset);
+    uint32_t off = htonl(static_cast< uint32_t >(offset));
     std::memcpy(payload.data() + 4, &off, 4);
 
-    uint32_t len = ntohl(length);
+    uint32_t len = htonl(static_cast< uint32_t >(length));
     std::memcpy(payload.data() + 8, &len, 4);
     send_message(6, payload);
     log::Logger::info("Requested piece " + std::to_string(piece_index) + " offset " + std::to_string(offset)
@@ -442,15 +506,15 @@ namespace torrent_client::peer
       return;
     }
     std::vector< uint8_t > payload(12);
-    uint32_t idx = ntohl(piece_index);
+    uint32_t idx = htonl(static_cast< uint32_t >(piece_index));
     std::memcpy(payload.data(), &idx, 4);
 
-    uint32_t off = ntohl(offset);
+    uint32_t off = htonl(static_cast< uint32_t >(offset));
     std::memcpy(payload.data() + 4, &off, 4);
 
-    uint32_t len = ntohl(length);
+    uint32_t len = htonl(static_cast< uint32_t >(length));
     std::memcpy(payload.data() + 8, &len, 4);
-    send_message(6, payload);
+    send_message(8, payload);
     log::Logger::info("Cancel request piece " + std::to_string(piece_index) + " offset " + std::to_string(offset));
   }
 
@@ -459,19 +523,8 @@ namespace torrent_client::peer
     if (state_ != State::Ready) {
       return;
     }
-    uint32_t zero = 0;
-    boost::asio::async_write(socket_, boost::asio::buffer(&zero, sizeof(zero)),
-                             [self = shared_from_this()](const boost::system::error_code &ec, size_t) {
-                               if (ec) {
-                                 log::Logger::error("Keepalive failed: " + ec.message());
-                                 self->close_socket();
-                                 if (self->on_disconnect_) {
-                                   self->on_disconnect_();
-                                 } else {
-                                   log::Logger::debug("Keepalive sent");
-                                 }
-                               }
-                             });
+    auto zero = std::make_shared< std::vector< uint8_t > >(4, 0);
+    enqueue_write(zero);
   }
 
   bool Connection::is_peer_interested() const

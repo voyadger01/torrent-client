@@ -56,7 +56,7 @@ BOOST_AUTO_TEST_CASE(ParseSingleFileFromFixture)
   BOOST_CHECK_EQUAL(result.getName(), "testfile.bin");
   BOOST_CHECK_EQUAL(result.getLength(), 1048576);
   BOOST_CHECK_EQUAL(result.getPieceLength(), 16384);
-  BOOST_CHECK_EQUAL(result.getPiecesArray().size(), 1);
+  BOOST_CHECK_EQUAL(result.getPiecesArray().size(), 64);
   BOOST_CHECK_EQUAL(result.getAnnounce(), "http://tracker.example.com/announce");
   BOOST_CHECK(result.getComment().empty());
   BOOST_CHECK_EQUAL(result.getCreator(), "TestGenerator");
@@ -81,11 +81,11 @@ BOOST_AUTO_TEST_CASE(ParseMultiFileFromFixture)
 
   auto files = result.getFiles();
   BOOST_CHECK_EQUAL(files[0].length, 1024);
-  BOOST_CHECK(files[0].path == std::vector< std::string >({"folder", "subdir", "file.txt"}));
+  BOOST_CHECK(files[0].path == std::vector< std::string >({"nested_tree", "folder", "subdir", "file.txt"}));
   BOOST_CHECK_EQUAL(files[1].length, 2048);
-  BOOST_CHECK(files[1].path == std::vector< std::string >({"folder", "subdir", "deepdir", "data.bin"}));
+  BOOST_CHECK(files[1].path == std::vector< std::string >({"nested_tree", "folder", "subdir", "deepdir", "data.bin"}));
   BOOST_CHECK_EQUAL(files[2].length, 4096);
-  BOOST_CHECK(files[2].path == std::vector< std::string >({"folder", "another", "info.csv"}));
+  BOOST_CHECK(files[2].path == std::vector< std::string >({"nested_tree", "folder", "another", "info.csv"}));
 }
 
 BOOST_AUTO_TEST_CASE(ConstructFromMissingPiecesThrows)
@@ -129,6 +129,22 @@ BOOST_AUTO_TEST_CASE(ConstructFromMalformedBencodeThrows)
   BOOST_CHECK_THROW(parser.parse("d8:announce22:http://tracker.com4:infod6:lengthi123e4:name4:test12:piece "
                                  "lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaa"),
                     std::runtime_error);
+}
+
+BOOST_AUTO_TEST_CASE(RejectsPieceHashCountMismatch)
+{
+  Parser parser;
+  const std::string invalid = "d8:announce18:http://tracker.com4:infod6:lengthi5e4:name4:test12:piece lengthi4e"
+                              "6:pieces20:abcdefghijklmnopqrstee";
+  BOOST_CHECK_THROW(parser.parse(invalid), std::runtime_error);
+}
+
+BOOST_AUTO_TEST_CASE(RejectsUnsafeMultiFilePath)
+{
+  Parser parser;
+  const std::string invalid = "d8:announce18:http://tracker.com4:infod5:filesld6:lengthi1e4:pathl2:..8:evil.txteee"
+                              "4:name4:test12:piece lengthi4e6:pieces20:abcdefghijklmnopqrstee";
+  BOOST_CHECK_THROW(parser.parse(invalid), std::runtime_error);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

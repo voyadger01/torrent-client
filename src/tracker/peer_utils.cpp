@@ -1,3 +1,4 @@
+#include "tracker/peer_utils.hpp"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -10,7 +11,6 @@
 #include <sstream>
 #include <string>
 #include <thread>
-#include "tracker/peer_utils.hpp"
 
 namespace torrent_client::tracker
 {
@@ -39,7 +39,8 @@ namespace torrent_client::tracker
     oss.fill('0');
     oss << std::hex << std::uppercase;
     for (unsigned char c : data) {
-      if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+      const bool ascii_alphanumeric = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+      if (ascii_alphanumeric || c == '-' || c == '_' || c == '.' || c == '~') {
         oss << static_cast< char >(c);
       } else {
         oss << '%' << std::setw(2) << static_cast< int >(c);
