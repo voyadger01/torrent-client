@@ -7,7 +7,7 @@ and resumable download state.
 ## Build
 
 Dependencies: CMake 3.30+, a C++20 compiler, OpenSSL, Boost (filesystem and
-unit-test-framework components), and cpp-httplib headers.
+unit-test-framework components), and the cpp-httplib development package (headers and library where provided).
 
 ```sh
 cmake -S . -B build -DBUILD_TESTS=ON

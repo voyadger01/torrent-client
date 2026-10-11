@@ -111,6 +111,7 @@ namespace torrent_client::torrent
         ctx.connection->set_on_piece({});
         ctx.connection->set_on_unchoke({});
         ctx.connection->set_on_choke({});
+        ctx.connection->set_on_ready({});
         ctx.connection->set_on_disconnect({});
         ctx.connection->set_on_error({});
         connections.push_back(ctx.connection);
@@ -329,6 +330,9 @@ namespace torrent_client::torrent
 
   void Client::setup_peer_callbacks(std::shared_ptr< peer::Connection > conn, int peer_id)
   {
+    conn->set_on_ready([this, peer_id]() {
+      on_peer_ready(peer_id);
+    });
     conn->set_on_bitfield([this, peer_id](const std::vector< bool > &bitfield) {
       on_peer_bitfield(peer_id, bitfield);
     });
@@ -406,6 +410,7 @@ namespace torrent_client::torrent
       connection->set_on_piece({});
       connection->set_on_unchoke({});
       connection->set_on_choke({});
+      connection->set_on_ready({});
       connection->set_on_disconnect({});
       connection->set_on_error({});
       connection->stop();
@@ -433,7 +438,7 @@ namespace torrent_client::torrent
     if (!timeout_timer_) {
       timeout_timer_ = std::make_unique< boost::asio::steady_timer >(io_context_);
     }
-    timeout_timer_->expires_after(std::chrono::seconds(30));
+    timeout_timer_->expires_after(std::chrono::seconds(5));
     timeout_timer_->async_wait([this](const boost::system::error_code &error) {
       on_timeout_timer(error);
     });
@@ -483,8 +488,10 @@ namespace torrent_client::torrent
       const int peer_id = it->first;
       const PeerContext &ctx = it->second;
       const auto idle = std::chrono::duration_cast< std::chrono::seconds >(now - ctx.last_activity).count();
-      if (ctx.connected && idle > 120) {
-        log::Logger::warn("Peer " + std::to_string(peer_id) + " timed out, disconnecting");
+      const int64_t timeout_seconds = ctx.connected ? 120 : 15;
+      if (idle > timeout_seconds) {
+        log::Logger::warn("Peer " + std::to_string(peer_id) + " timed out after " + std::to_string(timeout_seconds)
+                          + " seconds, disconnecting");
         remove_peer_now(peer_id);
         it = peers_.begin();
         continue;
@@ -687,6 +694,16 @@ namespace torrent_client::torrent
     }
   }
 
+  void Client::on_peer_ready(int peer_id)
+  {
+    auto it = peers_.find(peer_id);
+    if (it == peers_.end()) {
+      return;
+    }
+    it->second.connected = true;
+    it->second.last_activity = std::chrono::steady_clock::now();
+  }
+
   void Client::on_peer_bitfield(int peer_id, const std::vector< bool > &bitfield)
   {
     auto it = peers_.find(peer_id);
@@ -819,6 +836,7 @@ namespace torrent_client::torrent
       ctx.connection->set_on_piece({});
       ctx.connection->set_on_unchoke({});
       ctx.connection->set_on_choke({});
+      ctx.connection->set_on_ready({});
       ctx.connection->set_on_disconnect({});
       ctx.connection->set_on_error({});
       connections.push_back(ctx.connection);

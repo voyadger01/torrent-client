@@ -9,7 +9,26 @@ find_package(Threads REQUIRED)
 find_package(OpenSSL REQUIRED)
 find_package(Boost REQUIRED COMPONENTS filesystem)
 
-find_path(HTTPLIB_INCLUDE_DIR httplib.h REQUIRED)
+find_package(cpp-httplib CONFIG QUIET)
+
+if(TARGET cpp-httplib::cpp-httplib)
+  set(HTTPLIB_TARGET cpp-httplib::cpp-httplib)
+elseif(TARGET httplib::httplib)
+  set(HTTPLIB_TARGET httplib::httplib)
+else()
+  find_path(HTTPLIB_INCLUDE_DIR httplib.h REQUIRED)
+  find_library(HTTPLIB_LIBRARY NAMES cpp-httplib httplib)
+  if(HTTPLIB_LIBRARY)
+    add_library(cpp_httplib_external UNKNOWN IMPORTED)
+    set_target_properties(cpp_httplib_external PROPERTIES
+      IMPORTED_LOCATION "${HTTPLIB_LIBRARY}"
+      INTERFACE_INCLUDE_DIRECTORIES "${HTTPLIB_INCLUDE_DIR}"
+    )
+    set(HTTPLIB_TARGET cpp_httplib_external)
+  else()
+    set(HTTPLIB_TARGET "")
+  endif()
+endif()
 
 file(GLOB_RECURSE TORRENT_SOURCES CONFIGURE_DEPENDS
   src/*.cpp
@@ -25,8 +44,11 @@ add_library(torrent_client_lib ${TORRENT_SOURCES})
 target_include_directories(torrent_client_lib
   PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${HTTPLIB_INCLUDE_DIR}
 )
+
+if(HTTPLIB_INCLUDE_DIR)
+  target_include_directories(torrent_client_lib PRIVATE ${HTTPLIB_INCLUDE_DIR})
+endif()
 
 target_link_libraries(torrent_client_lib
   PUBLIC
@@ -34,6 +56,10 @@ target_link_libraries(torrent_client_lib
     OpenSSL::Crypto
     ${Boost_LIBRARIES}
 )
+
+if(HTTPLIB_TARGET)
+  target_link_libraries(torrent_client_lib PRIVATE ${HTTPLIB_TARGET})
+endif()
 
 target_compile_options(torrent_client_lib
   PRIVATE

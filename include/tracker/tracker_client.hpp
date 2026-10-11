@@ -2,7 +2,6 @@
 #define TRACKER_HPP
 
 #include <cstdint>
-#include <httplib.h>
 #include <string>
 #include "bencode/parser.hpp"
 #include "responce.hpp"

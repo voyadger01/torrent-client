@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <iomanip>
 #include <string>
 #include <thread>
 #include <vector>
@@ -97,6 +98,7 @@ namespace torrent_client::torrent
     void save_state();
     void load_state();
 
+    void on_peer_ready(int peer_id);
     void on_peer_bitfield(int peer_id, const std::vector< bool > &bitfield);
     void on_peer_have(int peer_id, int piece_index);
     void on_peer_piece(int peer_id, int piece_index, int offset, const std::vector< uint8_t > &data);

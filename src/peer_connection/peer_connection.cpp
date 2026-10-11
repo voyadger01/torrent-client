@@ -71,10 +71,15 @@ namespace torrent_client::peer
                                 }
                                 self->remote_peer_id_.assign(self->buffer_.begin() + 48, self->buffer_.begin() + 68);
                                 self->state_ = State::Ready;
+                                if (self->on_ready_) {
+                                  self->on_ready_();
+                                }
                                 self->start_keepalive_timer();
                                 self->read_loop();
                               } else {
-                                log::Logger::error("Handshake read failure: " + ec.message());
+                                log::Logger::warn("Handshake response from " + self->endpoint_.address().to_string()
+                                                  + ":" + std::to_string(self->endpoint_.port())
+                                                  + " failed: " + ec.message());
                                 self->close_socket();
                                 if (self->on_disconnect_) {
                                   self->on_disconnect_();
@@ -575,6 +580,11 @@ namespace torrent_client::peer
   void Connection::set_on_piece(std::function< void(int, int, const std::vector< uint8_t > &) > callback)
   {
     on_piece_ = std::move(callback);
+  }
+
+  void Connection::set_on_ready(std::function< void() > callback)
+  {
+    on_ready_ = std::move(callback);
   }
 
   void Connection::set_on_disconnect(std::function< void() > callback)

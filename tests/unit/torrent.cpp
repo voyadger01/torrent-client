@@ -81,10 +81,13 @@ BOOST_AUTO_TEST_CASE(ParseMultiFileFromFixture)
 
   auto files = result.getFiles();
   BOOST_CHECK_EQUAL(files[0].length, 1024);
+  BOOST_CHECK_EQUAL(files[0].offset, 0);
   BOOST_CHECK(files[0].path == std::vector< std::string >({"nested_tree", "folder", "subdir", "file.txt"}));
   BOOST_CHECK_EQUAL(files[1].length, 2048);
+  BOOST_CHECK_EQUAL(files[1].offset, 1024);
   BOOST_CHECK(files[1].path == std::vector< std::string >({"nested_tree", "folder", "subdir", "deepdir", "data.bin"}));
   BOOST_CHECK_EQUAL(files[2].length, 4096);
+  BOOST_CHECK_EQUAL(files[2].offset, 3072);
   BOOST_CHECK(files[2].path == std::vector< std::string >({"nested_tree", "folder", "another", "info.csv"}));
 }
 

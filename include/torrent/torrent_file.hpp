@@ -13,9 +13,9 @@ namespace torrent_client::torrent
 
   struct FileInfo
   {
-    int64_t length;
+    int64_t length = 0;
     std::vector< std::string > path;
-    uint64_t offset;
+    uint64_t offset = 0;
 
     std::string getFileName() const;
     std::string getPathString() const;
