@@ -18,10 +18,10 @@ ctest --test-dir build --output-on-failure
 ## Commands
 
 ```sh
-./build/torrent-client info path/to/file.torrent
-./build/torrent-client validate path/to/file.torrent
-./build/torrent-client files path/to/file.torrent
-./build/torrent-client download path/to/file.torrent --download-dir ./downloads --max-peers 20
+./torrent-client info path/to/file.torrent
+./torrent-client validate path/to/file.torrent
+./torrent-client files path/to/file.torrent
+./torrent-client download path/to/file.torrent --download-dir ./downloads --max-peers 20
 ```
 
 The client stores resume metadata alongside the torrent as `<torrent>.state`.
